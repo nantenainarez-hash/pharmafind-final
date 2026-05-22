@@ -3,6 +3,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
 import { useState, useEffect } from 'react';
+import { orders as ordersApi } from '@/lib/api';
 
 export default function PharmacieLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -10,8 +11,8 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
   const { user, logout } = useAuth();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
 
-  // Pages publiques dans /pharmacie/* (pas besoin de header pharmacien)
   const isPublic = pathname.startsWith('/pharmacie/inscription') || pathname.match(/^\/pharmacie\/\d+/);
 
   useEffect(() => {
@@ -20,16 +21,25 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
     return () => window.removeEventListener('scroll', h);
   }, []);
 
+  // Charger le nombre de commandes en attente
+  useEffect(() => {
+    if (isPublic) return;
+    const token = localStorage.getItem('pharmafind_token');
+    if (!token) return;
+    ordersApi.pharmacyOrders({ status: 'pending' })
+      .then(res => setPendingCount(res.count || res.data?.length || 0))
+      .catch(() => {});
+  }, [pathname]);
+
   const navItems = [
-    { href: '/pharmacie/tableau-de-bord', icon: 'fa-chart-line',      label: 'Tableau de bord' },
-    { href: '/pharmacie/commandes',       icon: 'fa-bag-shopping',     label: 'Commandes',       badge: 0 },
-    { href: '/pharmacie/notifications',   icon: 'fa-bell',             label: 'Notifications',   badge: 3 },
-    { href: '/pharmacie/parametres',      icon: 'fa-gear',             label: 'Paramètres' },
+    { href: '/pharmacie/tableau-de-bord', icon: 'fa-chart-line',  label: 'Tableau de bord' },
+    { href: '/pharmacie/commandes',       icon: 'fa-bag-shopping', label: 'Commandes',     badge: pendingCount },
+    { href: '/pharmacie/notifications',   icon: 'fa-bell',         label: 'Notifications', badge: pendingCount },
+    { href: '/pharmacie/parametres',      icon: 'fa-gear',         label: 'Paramètres' },
   ];
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
 
-  // Pour les pages publiques ou si l'user n'est pas pharmacien → pas de header spécial
   if (isPublic || !user || user.role !== 'pharmacy') {
     return <>{children}</>;
   }
@@ -45,13 +55,10 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
         @media(min-width:701px){.pharm-mob-btn{display:none!important}}
       `}</style>
 
-      {/* ── PHARMACY HEADER ── */}
       <header style={{
         position: 'fixed', top: 0, left: 0, right: 0, zIndex: 999,
         height: 66,
-        background: scrolled
-          ? 'rgba(9,20,36,0.96)'
-          : 'linear-gradient(90deg,#091422 0%,#0c1f38 100%)',
+        background: scrolled ? 'rgba(9,20,36,0.96)' : 'linear-gradient(90deg,#091422 0%,#0c1f38 100%)',
         backdropFilter: 'blur(14px)',
         borderBottom: '1px solid rgba(255,255,255,0.07)',
         boxShadow: scrolled ? '0 4px 24px rgba(0,0,0,0.32)' : 'none',
@@ -73,10 +80,9 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
             </div>
           </Link>
 
-          {/* Separator */}
           <div style={{ width: 1, height: 28, background: 'rgba(255,255,255,0.1)', marginRight: 28, flexShrink: 0 }} />
 
-          {/* Nav links — desktop */}
+          {/* Nav desktop */}
           <nav className="pharm-desk" style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1 }}>
             {navItems.map(item => (
               <Link key={item.href} href={item.href} className="pharm-nav-link"
@@ -91,25 +97,19 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
                 }}>
                 <i className={`fa-solid ${item.icon}`} style={{ fontSize: 12 }} />
                 {item.label}
-                {item.badge && (
+                {item.badge && item.badge > 0 ? (
                   <span style={{ width: 17, height: 17, borderRadius: '50%', background: '#ef4444', color: '#fff', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', marginLeft: 2 }}>
-                    {item.badge}
+                    {item.badge > 9 ? '9+' : item.badge}
                   </span>
-                )}
+                ) : null}
               </Link>
             ))}
-
-            {/* Back to site */}
-            <Link href="/" className="pharm-nav-link"
-              style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '8px 16px', borderRadius: 25, fontSize: 13, fontWeight: 500, color: 'rgba(255,255,255,0.38)', border: '1px solid transparent', textDecoration: 'none', marginLeft: 8 }}>
-              <i className="fa-solid fa-arrow-left" style={{ fontSize: 11 }} /> Site public
-            </Link>
           </nav>
 
           {/* Right side */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexShrink: 0 }}>
 
-            {/* Pharmacy name badge */}
+            {/* User badge */}
             <div className="pharm-desk" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: 25, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)' }}>
               <div style={{ width: 26, height: 26, borderRadius: 8, background: 'rgba(34,179,193,0.22)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <i className="fa-solid fa-house-medical" style={{ color: '#22b3c1', fontSize: 11 }} />
@@ -127,7 +127,7 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
               <i className="fa-solid fa-arrow-right-from-bracket" style={{ fontSize: 11 }} /> Déconnexion
             </button>
 
-            {/* Mobile menu button */}
+            {/* Mobile burger */}
             <button className="pharm-mob-btn" onClick={() => setMobileOpen(!mobileOpen)}
               style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', cursor: 'pointer', alignItems: 'center', justifyContent: 'center', fontSize: 16, display: 'none' }}>
               <i className={`fa-solid ${mobileOpen ? 'fa-xmark' : 'fa-bars'}`} />
@@ -144,13 +144,14 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
               style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 12, marginBottom: 4, color: isActive(item.href) ? '#22b3c1' : 'rgba(255,255,255,0.65)', background: isActive(item.href) ? 'rgba(34,179,193,0.12)' : 'transparent', fontWeight: 600, fontSize: 14, textDecoration: 'none' }}>
               <i className={`fa-solid ${item.icon}`} style={{ width: 18, textAlign: 'center' }} />
               {item.label}
-              {item.badge && <span style={{ marginLeft: 'auto', width: 19, height: 19, borderRadius: '50%', background: '#ef4444', color: '#fff', fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{item.badge}</span>}
+              {item.badge && item.badge > 0 ? (
+                <span style={{ marginLeft: 'auto', width: 19, height: 19, borderRadius: '50%', background: '#ef4444', color: '#fff', fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {item.badge > 9 ? '9+' : item.badge}
+                </span>
+              ) : null}
             </Link>
           ))}
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12, marginTop: 8 }}>
-            <Link href="/" onClick={() => setMobileOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px', borderRadius: 12, color: 'rgba(255,255,255,0.38)', fontSize: 13, textDecoration: 'none' }}>
-              <i className="fa-solid fa-arrow-left" /> Retour au site
-            </Link>
             <button onClick={async () => { await logout(); router.push('/'); }}
               style={{ width: '100%', padding: '11px 14px', borderRadius: 12, background: 'none', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)', fontFamily: 'Poppins', fontSize: 13, cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
               <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
@@ -159,7 +160,6 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
         </div>
       )}
 
-      {/* Page content with top padding for fixed header */}
       <div style={{ paddingTop: 66 }}>
         {children}
       </div>

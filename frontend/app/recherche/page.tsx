@@ -121,7 +121,7 @@ function SearchPage() {
       setQuery(q);
       doSearch(q, userLat, userLng);
     }
-  }, [searchParams, doSearch]);
+  }, [searchParams, doSearch, userLat, userLng]);
 
   // Autocomplete
   const onInputChange = useCallback(async (val: string) => {
@@ -380,7 +380,8 @@ function SearchPage() {
                     {group.info.desc && <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>{group.info.desc}</p>}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <Link href={'/medicament/' + medId}
+                    {/* ✅ CORRECTION ICI - Lien vers médicament avec ID */}
+                    <Link href={`/medicament/${medId}`}
                       style={{ padding: '8px 14px', borderRadius: 10, background: '#f0f9ff', color: '#22b3c1', textDecoration: 'none', fontSize: 12, fontWeight: 700, border: '1px solid rgba(34,179,193,0.2)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <i className="fa-solid fa-info-circle" /> Détails
                     </Link>
@@ -434,7 +435,8 @@ function SearchPage() {
                                   style={{ padding: '7px 13px', borderRadius: 9, background: 'linear-gradient(135deg,#15803d,#16a34a)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', gap: 5 }}>
                                   <i className="fa-solid fa-cart-plus" /> Commander
                                 </button>
-                                <Link href={'/pharmacie/' + p.pharmacy_id}
+                                {/* ✅ CORRECTION ICI - Lien vers pharmacie avec ID */}
+                                <Link href={`/pharmacie/${p.pharmacy_id}`}
                                   style={{ padding: '7px 10px', borderRadius: 9, background: '#e0f7fa', color: '#22b3c1', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
                                   <i className="fa-solid fa-arrow-right" /> Voir
                                 </Link>
@@ -515,7 +517,7 @@ function SearchPage() {
                     <div style={{ fontSize: 24, marginBottom: 8 }}>🎉</div>
                     <div style={{ fontWeight: 800, color: '#15803d', marginBottom: 6 }}>Commande envoyée !</div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => router.push('/commande')} style={{ flex: 1, padding: '9px', borderRadius: 10, background: '#22b3c1', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 12, fontFamily: 'Poppins,sans-serif' }}>Mes commandes</button>
+                      <button onClick={() => router.push('/commandes')} style={{ flex: 1, padding: '9px', borderRadius: 10, background: '#22b3c1', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 12, fontFamily: 'Poppins,sans-serif' }}>Mes commandes</button>
                       <button onClick={() => { setOrderDone(false); setCartOpen(false); }} style={{ flex: 1, padding: '9px', borderRadius: 10, background: '#f8fafc', border: '1.5px solid #e2e8f0', color: '#374151', cursor: 'pointer', fontWeight: 700, fontSize: 12, fontFamily: 'Poppins,sans-serif' }}>Fermer</button>
                     </div>
                   </div>

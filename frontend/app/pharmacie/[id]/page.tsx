@@ -1,14 +1,17 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { pharmacies as pharmaciesApi, medicines as medicinesApi } from '@/lib/api';
 import { isPharmacyOpen, formatPrice, formatTime, getStockStatus } from '@/lib/data';
 
-export default function PharmacyDetailPage() {
-  const { id } = useParams();
+// ✅ CORRECTION : params dans les props, PAS useParams()
+export default function PharmacyDetailPage({ params }: { params: { id: string } }) {
+  const router = useRouter();
+  const id = params.id; // ← L'ID vient des props
+
   const [pharmacy, setPharmacy] = useState<any>(null);
   const [stock, setStock] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -16,16 +19,26 @@ export default function PharmacyDetailPage() {
   const [catFilter, setCatFilter] = useState('');
 
   useEffect(() => {
+    console.log('🔍 ID pharmacie reçu:', id);
+    
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+
     const load = async () => {
       try {
         const [ph, stockRes] = await Promise.all([
-          pharmaciesApi.get(parseInt(id as string)),
-          medicinesApi.getStock(parseInt(id as string)),
+          pharmaciesApi.get(parseInt(id)),
+          medicinesApi.getStock(parseInt(id)),
         ]);
         setPharmacy(ph);
         setStock(Array.isArray(stockRes) ? stockRes : (stockRes as any).results || []);
-      } catch (err) { console.error(err); }
-      finally { setLoading(false); }
+      } catch (err) { 
+        console.error(err); 
+      } finally { 
+        setLoading(false); 
+      }
     };
     load();
   }, [id]);
@@ -38,7 +51,7 @@ export default function PharmacyDetailPage() {
   });
 
   const stockColors: Record<string, string> = { high: '#22b3c1', medium: '#f59e0b', low: '#dc2626' };
-  const stockPale:   Record<string, string> = { high: 'rgba(34,179,193,0.1)', medium: 'rgba(245,158,11,0.12)', low: '#fee2e2' };
+  const stockPale: Record<string, string> = { high: 'rgba(34,179,193,0.1)', medium: 'rgba(245,158,11,0.12)', low: '#fee2e2' };
   const stockLabels: Record<string, string> = { high: 'Disponible', medium: 'Faible', low: 'Critique' };
 
   if (loading) return (
@@ -46,6 +59,7 @@ export default function PharmacyDetailPage() {
       <Navbar />
       <div style={{ paddingTop: 72, minHeight: '100vh', background: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: 36, color: '#22b3c1' }} />
+        <p style={{ marginLeft: 12 }}>Chargement ID: {id}...</p>
       </div>
     </>
   );
@@ -57,6 +71,7 @@ export default function PharmacyDetailPage() {
         <p>Pharmacie introuvable.</p>
         <Link href="/" style={{ color: '#22b3c1', fontWeight: 700, textDecoration: 'none' }}>Retour à l&apos;accueil</Link>
       </div>
+      <Footer />
     </>
   );
 
@@ -108,7 +123,7 @@ export default function PharmacyDetailPage() {
           {/* Stats */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, marginBottom: 32 }}>
             {[
-              { icon: 'fa-pills', val: pharmacy.total_products, label: 'Médicaments', color: '#22b3c1', pale: 'rgba(34,179,193,0.1)' },
+              { icon: 'fa-pills', val: pharmacy.total_products || stock.length, label: 'Médicaments', color: '#22b3c1', pale: 'rgba(34,179,193,0.1)' },
               { icon: 'fa-boxes-stacked', val: stock.reduce((s: number, i: any) => s + i.quantity, 0), label: 'Total unités', color: '#22b3c1', pale: '#e0f7fa' },
               { icon: 'fa-clock', val: pharmacy.opening_hours, label: 'Horaires', color: '#f59e0b', pale: 'rgba(245,158,11,0.12)' },
               { icon: 'fa-city', val: pharmacy.city, label: 'Ville', color: '#22b3c1', pale: 'rgba(34,179,193,0.1)' },
@@ -153,7 +168,8 @@ export default function PharmacyDetailPage() {
                 </thead>
                 <tbody>
                   {filtered.map((item: any) => {
-                    const sObj = getStockStatus(item.quantity); const s = sObj.status === 'out' ? 'low' : sObj.status;
+                    const sObj = getStockStatus(item.quantity); 
+                    const s = sObj.status === 'out' ? 'low' : sObj.status;
                     return (
                       <tr key={item.id} style={{ borderBottom: '1px solid #f3f4f6', transition: 'background 0.15s' }}
                         onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
