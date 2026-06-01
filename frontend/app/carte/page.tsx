@@ -75,9 +75,32 @@ export default function CartePage() {
       setMapReady(true);
     };
 
-    if (window.L) { init(); }
-    else {
-      const t = setInterval(() => { if (window.L) { clearInterval(t); init(); } }, 80);
+    if (window.L) {
+      init();
+    } else {
+      let attempts = 0;
+      const t = setInterval(() => {
+        attempts++;
+        if (window.L) { clearInterval(t); init(); }
+        else if (attempts > 100) {
+          clearInterval(t);
+          // Leaflet not loaded from layout - inject it manually
+          if (!document.querySelector('#leaflet-css')) {
+            const link = document.createElement('link');
+            link.id = 'leaflet-css';
+            link.rel = 'stylesheet';
+            link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(link);
+          }
+          if (!document.querySelector('#leaflet-js')) {
+            const script = document.createElement('script');
+            script.id = 'leaflet-js';
+            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            script.onload = () => init();
+            document.head.appendChild(script);
+          }
+        }
+      }, 80);
       return () => clearInterval(t);
     }
   }, []);
@@ -208,8 +231,8 @@ export default function CartePage() {
   return (
     <>
       <Navbar />
-      <div style={{ paddingTop: 72, height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+      <div style={{ paddingTop: 72, height: '100vh', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
 
           {/* ─── SIDEBAR ───────────────────────────────────────────────── */}
           <aside style={{ width: 370, background: '#fff', borderRight: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', overflow: 'hidden', flexShrink: 0, boxShadow: '4px 0 20px rgba(45,106,79,0.06)' }}>
@@ -300,8 +323,8 @@ export default function CartePage() {
           </aside>
 
           {/* ─── CARTE ─────────────────────────────────────────────────── */}
-          <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
-            <div ref={mapRef} style={{ width: '100%', height: '100%' }} />
+          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', minHeight: 0 }}>
+            <div ref={mapRef} style={{ width: '100%', height: '100%', minHeight: 500 }} />
 
             {/* Boutons flottants */}
             <div style={{ position: 'absolute', top: 14, right: 14, zIndex: 1000, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -384,32 +407,35 @@ export default function CartePage() {
         </div>
       </div>
 
-      <style>{`
-        .pharma-tooltip {
-          background: #fff !important;
-          border: 1.5px solid #e8ddd0 !important;
-          border-radius: 12px !important;
-          padding: 8px 12px !important;
-          box-shadow: 0 8px 24px rgba(45,106,79,0.12) !important;
-          font-family: 'Poppins', sans-serif !important;
-        }
-        .pharma-tooltip::before { display: none !important; }
-        .leaflet-control-zoom a {
-          border-radius: 8px !important;
-          border: 1.5px solid #e8ddd0 !important;
-          color: #3d405b !important;
-        }
-        .leaflet-control-zoom a:hover { background: #d8f3dc !important; color: #2d6a4f !important; }
-        .leaflet-tile-pane { filter: saturate(0.9) brightness(1.02); }
-        @keyframes pulse-ring {
-          0%   { transform: scale(1); opacity: 0.6; }
-          100% { transform: scale(2.8); opacity: 0; }
-        }
-        @keyframes shimmer {
-          0%   { background-position: -200% center; }
-          100% { background-position:  200% center; }
-        }
-      `}</style>
+      {/* STYLES CORRIGÉS - utilisation de dangerouslySetInnerHTML pour éviter l'erreur d'hydratation */}
+      <style dangerouslySetInnerHTML={{
+        __html: `
+          .pharma-tooltip {
+            background: #fff !important;
+            border: 1.5px solid #e8ddd0 !important;
+            border-radius: 12px !important;
+            padding: 8px 12px !important;
+            box-shadow: 0 8px 24px rgba(45,106,79,0.12) !important;
+            font-family: 'Poppins', sans-serif !important;
+          }
+          .pharma-tooltip::before { display: none !important; }
+          .leaflet-control-zoom a {
+            border-radius: 8px !important;
+            border: 1.5px solid #e8ddd0 !important;
+            color: #3d405b !important;
+          }
+          .leaflet-control-zoom a:hover { background: #d8f3dc !important; color: #2d6a4f !important; }
+          .leaflet-tile-pane { filter: saturate(0.9) brightness(1.02); }
+          @keyframes pulse-ring {
+            0%   { transform: scale(1); opacity: 0.6; }
+            100% { transform: scale(2.8); opacity: 0; }
+          }
+          @keyframes shimmer {
+            0%   { background-position: -200% center; }
+            100% { background-position: 200% center; }
+          }
+        `
+      }} />
     </>
   );
 }

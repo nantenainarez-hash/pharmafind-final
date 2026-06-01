@@ -42,6 +42,12 @@ type CartItem = {
   requires_rx: boolean;
 };
 
+// Médicaments populaires pour suggestions
+const POPULAR_MEDICINES = [
+  'Doliprane', 'Efferalgan', 'Advil', 'Spasfon', 'Amoxicilline', 
+  'Augmentin', 'Smecta', 'Imodium', 'Ventoline', 'Plaquenil'
+];
+
 function groupResults(results: SearchResult[]): Record<number, GroupedResult> {
   const grouped: Record<number, GroupedResult> = {};
   for (const r of results) {
@@ -83,9 +89,36 @@ function SearchPage() {
   const [orderDone, setOrderDone]       = useState(false);
   const [orderError, setOrderError]     = useState('');
   const [orderNote, setOrderNote]       = useState('');
+  
+  // Nouveaux états
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
 
   const cartTotal = cart.reduce((s, i) => s + i.quantity * i.unit_price, 0);
   const hasRx = cart.some(i => i.requires_rx);
+
+  // Charger l'historique depuis localStorage
+  useEffect(() => {
+    const savedHistory = localStorage.getItem('searchHistory');
+    if (savedHistory) {
+      setSearchHistory(JSON.parse(savedHistory));
+    }
+  }, []);
+
+  // Sauvegarder une recherche dans l'historique
+  const saveToHistory = (searchTerm: string) => {
+    if (!searchTerm.trim()) return;
+    const newHistory = [searchTerm, ...searchHistory.filter(h => h !== searchTerm)].slice(0, 10);
+    setSearchHistory(newHistory);
+    localStorage.setItem('searchHistory', JSON.stringify(newHistory));
+  };
+
+  // Effacer l'historique
+  const clearHistory = () => {
+    setSearchHistory([]);
+    localStorage.removeItem('searchHistory');
+  };
 
   // Geolocation
   useEffect(() => {
@@ -100,6 +133,7 @@ function SearchPage() {
     if (!q.trim()) return;
     setSearching(true);
     setSearchError('');
+    saveToHistory(q);
     try {
       const res = await medicinesApi.search({ q, lat: lat ?? undefined, lng: lng ?? undefined });
       const data = (res as any).data as SearchResult[];
@@ -145,6 +179,7 @@ function SearchPage() {
     e.preventDefault();
     if (!inputValue.trim()) return;
     setShowSug(false);
+    setShowHistory(false);
     const params = new URLSearchParams({ q: inputValue.trim() });
     if (userLat) params.set('lat', String(userLat));
     if (userLng) params.set('lng', String(userLng));
@@ -233,6 +268,38 @@ function SearchPage() {
 
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '96px 24px 60px' }}>
+      <style jsx>{`
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .result-card {
+          animation: fadeIn 0.3s ease-out;
+        }
+        .grid-view {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+          gap: 20px;
+        }
+        .medicine-card {
+          background: #fff;
+          border-radius: 20px;
+          border: 1.5px solid #f3f4f6;
+          transition: all 0.3s ease;
+          overflow: hidden;
+        }
+        .medicine-card:hover {
+          transform: translateY(-4px);
+          box-shadow: 0 12px 30px rgba(0,0,0,0.1);
+          border-color: rgba(34,179,193,0.3);
+        }
+        .pharmacy-item {
+          transition: background 0.2s ease;
+        }
+        .pharmacy-item:hover {
+          background: #f9fafb;
+        }
+      `}</style>
 
       {/* Barre recherche */}
       <div style={{ marginBottom: 32 }}>
@@ -250,12 +317,17 @@ function SearchPage() {
                 type="text"
                 value={inputValue}
                 onChange={e => onInputChange(e.target.value)}
-                onFocus={() => inputValue.length >= 2 && setShowSug(true)}
-                onBlur={() => setTimeout(() => setShowSug(false), 180)}
+                onFocus={() => {
+                  if (inputValue.length >= 2) setShowSug(true);
+                  if (searchHistory.length > 0 && !inputValue) setShowHistory(true);
+                }}
+                onBlur={() => setTimeout(() => { setShowSug(false); setShowHistory(false); }, 180)}
                 placeholder="Paracétamol, Amoxicilline..."
                 autoComplete="off"
                 style={{ width: '100%', padding: '12px 14px 12px 42px', background: 'transparent', border: 'none', outline: 'none', color: '#1f2937', fontFamily: 'Poppins,sans-serif', fontSize: 15 }}
               />
+              
+              {/* Suggestions autocomplete */}
               {showSug && suggestions.length > 0 && (
                 <div style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0, zIndex: 200, background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 16, overflow: 'hidden', boxShadow: '0 16px 48px rgba(0,0,0,0.12)' }}>
                   {suggestions.map((s, i) => (
@@ -265,6 +337,29 @@ function SearchPage() {
                       onMouseLeave={e => (e.currentTarget.style.background = '#fff')}>
                       <i className="fa-solid fa-magnifying-glass" style={{ color: '#22b3c1', fontSize: 12 }} />
                       {s}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Historique des recherches */}
+              {showHistory && searchHistory.length > 0 && !inputValue && (
+                <div style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0, zIndex: 200, background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 16, overflow: 'hidden', boxShadow: '0 16px 48px rgba(0,0,0,0.12)' }}>
+                  <div style={{ padding: '10px 16px', background: '#f9fafb', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>
+                      <i className="fa-solid fa-clock" style={{ marginRight: 6 }} /> Recherches récentes
+                    </span>
+                    <button onClick={clearHistory} style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: 11, cursor: 'pointer' }}>
+                      <i className="fa-solid fa-trash-can" /> Effacer
+                    </button>
+                  </div>
+                  {searchHistory.map((h, i) => (
+                    <div key={i} onMouseDown={() => { setInputValue(h); setShowHistory(false); router.push('/recherche?q=' + encodeURIComponent(h)); }}
+                      style={{ padding: '10px 16px', cursor: 'pointer', fontSize: 13, color: '#374151', display: 'flex', alignItems: 'center', gap: 10, borderBottom: i < searchHistory.length - 1 ? '1px solid #f3f4f6' : 'none' }}
+                      onMouseEnter={e => (e.currentTarget.style.background = '#f0f9ff')}
+                      onMouseLeave={e => (e.currentTarget.style.background = '#fff')}>
+                      <i className="fa-solid fa-clock-rotate-left" style={{ color: '#9ca3af', fontSize: 12 }} />
+                      {h}
                     </div>
                   ))}
                 </div>
@@ -287,6 +382,27 @@ function SearchPage() {
             </button>
           </div>
         </form>
+
+        {/* Médicaments populaires */}
+        {!searched && !searching && (
+          <div style={{ marginTop: 20 }}>
+            <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
+              <i className="fa-solid fa-fire" style={{ color: '#f59e0b', marginRight: 6 }} /> Recherches populaires :
+            </p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {POPULAR_MEDICINES.map(med => (
+                <button
+                  key={med}
+                  onClick={() => { setInputValue(med); router.push('/recherche?q=' + encodeURIComponent(med)); }}
+                  style={{ padding: '6px 14px', borderRadius: 30, background: '#f3f4f6', border: 'none', fontSize: 12, cursor: 'pointer', color: '#374151', transition: 'all 0.2s' }}
+                  onMouseEnter={e => (e.currentTarget.style.background = '#e0f7fa')}
+                  onMouseLeave={e => (e.currentTarget.style.background = '#f3f4f6')}>
+                  {med}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Filtres */}
         {showFilters && (
@@ -347,112 +463,282 @@ function SearchPage() {
           <div style={{ fontSize: 48, marginBottom: 12 }}>😔</div>
           <p style={{ fontWeight: 700, color: '#374151', fontSize: 16, marginBottom: 8 }}>Aucun médicament trouvé pour <strong>{query}</strong></p>
           <p style={{ color: '#6b7280', fontSize: 14 }}>Essayez un autre nom ou vérifiez l&apos;orthographe.</p>
+          <div style={{ marginTop: 24 }}>
+            <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 10 }}>Suggestions :</p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {POPULAR_MEDICINES.slice(0, 5).map(med => (
+                <button key={med} onClick={() => { setInputValue(med); router.push('/recherche?q=' + encodeURIComponent(med)); }}
+                  style={{ padding: '8px 16px', borderRadius: 30, background: '#f3f4f6', border: 'none', cursor: 'pointer', fontSize: 13 }}>
+                  {med}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
       {/* Résultats */}
       {!searching && filteredEntries.length > 0 && (
         <div>
-          <p style={{ color: '#6b7280', fontSize: 14, marginBottom: 20, fontWeight: 600 }}>
-            {filteredEntries.length} médicament{filteredEntries.length > 1 ? 's' : ''} trouvé{filteredEntries.length > 1 ? 's' : ''}
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+            <p style={{ color: '#6b7280', fontSize: 14, fontWeight: 600 }}>
+              <i className="fa-solid fa-list" style={{ marginRight: 6 }} />
+              {filteredEntries.length} médicament{filteredEntries.length > 1 ? 's' : ''} trouvé{filteredEntries.length > 1 ? 's' : ''}
+            </p>
+            
+            {/* Toggle vue grille/liste */}
+            <div style={{ display: 'flex', gap: 8, background: '#f3f4f6', padding: 4, borderRadius: 12 }}>
+              <button
+                onClick={() => setViewMode('list')}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  background: viewMode === 'list' ? '#fff' : 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: viewMode === 'list' ? '#22b3c1' : '#6b7280',
+                  boxShadow: viewMode === 'list' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6
+                }}>
+                <i className="fa-solid fa-bars" /> Liste
+              </button>
+              <button
+                onClick={() => setViewMode('grid')}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  background: viewMode === 'grid' ? '#fff' : 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: viewMode === 'grid' ? '#22b3c1' : '#6b7280',
+                  boxShadow: viewMode === 'grid' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6
+                }}>
+                <i className="fa-solid fa-table-cells" /> Grille
+              </button>
+            </div>
+          </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-            {filteredEntries.map(([medId, group]) => (
-              <div key={medId} style={{ background: '#fff', borderRadius: 20, border: '1.5px solid #f3f4f6', boxShadow: '0 4px 20px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
-                {/* Header médicament */}
-                <div style={{ padding: '18px 22px', background: 'linear-gradient(135deg,#f9fafb,#fff)', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                  <div style={{ width: 46, height: 46, borderRadius: 14, background: 'rgba(34,179,193,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>
-                    💊
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                      <h2 style={{ fontSize: 17, fontWeight: 800, color: '#1f2937', margin: 0 }}>{group.info.name}</h2>
-                      <span style={{ fontSize: 11, background: 'rgba(34,179,193,0.1)', color: '#22b3c1', padding: '2px 9px', borderRadius: 20, fontWeight: 700, border: '1px solid rgba(34,179,193,0.2)' }}>
-                        {group.info.category}
-                      </span>
-                      {group.info.rx && (
-                        <span style={{ fontSize: 11, background: '#fffbeb', color: '#92400e', padding: '2px 9px', borderRadius: 20, fontWeight: 700, border: '1px solid #fde68a' }}>
-                          Ordonnance
-                        </span>
-                      )}
+          {viewMode === 'list' ? (
+            /* Vue en liste */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              {filteredEntries.map(([medId, group]) => (
+                <div key={medId} className="result-card" style={{ background: '#fff', borderRadius: 20, border: '1.5px solid #f3f4f6', boxShadow: '0 4px 20px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+                  {/* Header médicament */}
+                  <div style={{ padding: '18px 22px', background: 'linear-gradient(135deg,#f9fafb,#fff)', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 14, background: 'rgba(34,179,193,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>
+                      💊
                     </div>
-                    {group.info.desc && <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>{group.info.desc}</p>}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                        <Link href={`/medicament/${medId}`} style={{ textDecoration: 'none' }}>
+                          <h2 style={{ fontSize: 17, fontWeight: 800, color: '#1f2937', margin: 0, transition: 'color 0.2s' }}
+                            onMouseEnter={e => (e.currentTarget.style.color = '#22b3c1')}
+                            onMouseLeave={e => (e.currentTarget.style.color = '#1f2937')}>
+                            {group.info.name}
+                          </h2>
+                        </Link>
+                        <span style={{ fontSize: 11, background: 'rgba(34,179,193,0.1)', color: '#22b3c1', padding: '2px 9px', borderRadius: 20, fontWeight: 700, border: '1px solid rgba(34,179,193,0.2)' }}>
+                          {group.info.category}
+                        </span>
+                        {group.info.rx && (
+                          <span style={{ fontSize: 11, background: '#fffbeb', color: '#92400e', padding: '2px 9px', borderRadius: 20, fontWeight: 700, border: '1px solid #fde68a' }}>
+                            <i className="fa-solid fa-file-prescription" style={{ marginRight: 4 }} /> Ordonnance
+                          </span>
+                        )}
+                      </div>
+                      {group.info.desc && <p style={{ fontSize: 13, color: '#6b7280', margin: 0 }}>{group.info.desc}</p>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <Link href={`/medicament/${medId}`}
+                        style={{ padding: '8px 14px', borderRadius: 10, background: '#f0f9ff', color: '#22b3c1', textDecoration: 'none', fontSize: 12, fontWeight: 700, border: '1px solid rgba(34,179,193,0.2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <i className="fa-solid fa-info-circle" /> Détails
+                      </Link>
+                      <span style={{ fontSize: 12, color: '#6b7280', background: '#f9fafb', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontWeight: 600 }}>
+                        <i className="fa-solid fa-shop" style={{ marginRight: 4 }} /> {group.pharmacies.length} pharmacie{group.pharmacies.length > 1 ? 's' : ''}
+                      </span>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {/* ✅ CORRECTION ICI - Lien vers médicament avec ID */}
-                    <Link href={`/medicament/${medId}`}
-                      style={{ padding: '8px 14px', borderRadius: 10, background: '#f0f9ff', color: '#22b3c1', textDecoration: 'none', fontSize: 12, fontWeight: 700, border: '1px solid rgba(34,179,193,0.2)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <i className="fa-solid fa-info-circle" /> Détails
-                    </Link>
-                    <span style={{ fontSize: 12, color: '#6b7280', background: '#f9fafb', padding: '8px 12px', borderRadius: 10, border: '1px solid #e5e7eb', fontWeight: 600 }}>
-                      {group.pharmacies.length} pharmacie{group.pharmacies.length > 1 ? 's' : ''}
-                    </span>
-                  </div>
-                </div>
 
-                {/* Table pharmacies */}
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: '#f9fafb', borderBottom: '1px solid #f3f4f6' }}>
-                        {['Pharmacie', 'Adresse', 'Distance', 'Stock', 'Prix', 'Statut', 'Actions'].map(h => (
-                          <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.pharmacies.map((p, idx) => {
-                        const isOpen = isPharmacyOpen(p.opening_hours);
-                        return (
-                          <tr key={idx} style={{ borderBottom: '1px solid #f9fafb' }}
-                            onMouseEnter={e => (e.currentTarget.style.background = '#f9fafb')}
-                            onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                            <td style={{ padding: '14px 16px' }}>
-                              <div style={{ fontWeight: 700, color: '#1f2937', fontSize: 13 }}>{p.pharmacy_name}</div>
-                              <div style={{ fontSize: 11, color: '#9ca3af' }}>{p.phone}</div>
-                            </td>
-                            <td style={{ padding: '14px 16px', fontSize: 12, color: '#6b7280', maxWidth: 160 }}>{p.address}</td>
-                            <td style={{ padding: '14px 16px', fontSize: 13, color: '#6b7280', whiteSpace: 'nowrap' }}>
-                              {p.distance != null ? formatDistance(p.distance) : '—'}
-                            </td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 20, background: stockBg(p.quantity), color: stockColor(p.quantity) }}>
-                                {p.quantity} — {stockLabel(p.quantity)}
-                              </span>
-                            </td>
-                            <td style={{ padding: '14px 16px', fontWeight: 800, color: '#22b3c1', fontSize: 15, whiteSpace: 'nowrap' }}>
-                              {formatPrice(p.price)}
-                            </td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: isOpen ? 'rgba(34,179,193,0.1)' : '#fff7ed', color: isOpen ? '#22b3c1' : '#f59e0b' }}>
-                                {isOpen ? 'Ouvert' : 'Fermé'}
-                              </span>
-                            </td>
-                            <td style={{ padding: '14px 16px' }}>
-                              <div style={{ display: 'flex', gap: 6 }}>
-                                <button onClick={() => addToCart(p, parseInt(medId), group.info.name, group.info.rx)}
-                                  style={{ padding: '7px 13px', borderRadius: 9, background: 'linear-gradient(135deg,#15803d,#16a34a)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', gap: 5 }}>
-                                  <i className="fa-solid fa-cart-plus" /> Commander
-                                </button>
-                                {/* ✅ CORRECTION ICI - Lien vers pharmacie avec ID */}
-                                <Link href={`/pharmacie/${p.pharmacy_id}`}
-                                  style={{ padding: '7px 10px', borderRadius: 9, background: '#e0f7fa', color: '#22b3c1', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
-                                  <i className="fa-solid fa-arrow-right" /> Voir
-                                </Link>
-                                <a href={'https://www.google.com/maps/dir/?api=1&destination=' + p.latitude + ',' + p.longitude} target="_blank" rel="noreferrer"
-                                  style={{ padding: '7px 10px', borderRadius: 9, background: '#f9fafb', color: '#374151', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', border: '1px solid #e5e7eb' }}>
-                                  <i className="fa-solid fa-route" />
-                                </a>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  {/* Table pharmacies */}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ background: '#f9fafb', borderBottom: '1px solid #f3f4f6' }}>
+                          {['Pharmacie', 'Adresse', 'Distance', 'Stock', 'Prix', 'Statut', 'Actions'].map(h => (
+                            <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.pharmacies.map((p, idx) => {
+                          const isOpen = isPharmacyOpen(p.opening_hours);
+                          return (
+                            <tr key={idx} className="pharmacy-item" style={{ borderBottom: '1px solid #f9fafb' }}>
+                              <td style={{ padding: '14px 16px' }}>
+                                <div style={{ fontWeight: 700, color: '#1f2937', fontSize: 13 }}>{p.pharmacy_name}</div>
+                                <div style={{ fontSize: 11, color: '#9ca3af' }}>{p.phone}</div>
+                              </td>
+                              <td style={{ padding: '14px 16px', fontSize: 12, color: '#6b7280', maxWidth: 160 }}>{p.address}</td>
+                              <td style={{ padding: '14px 16px', fontSize: 13, color: '#6b7280', whiteSpace: 'nowrap' }}>
+                                {p.distance != null ? formatDistance(p.distance) : '—'}
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 20, background: stockBg(p.quantity), color: stockColor(p.quantity) }}>
+                                  {p.quantity} — {stockLabel(p.quantity)}
+                                </span>
+                              </td>
+                              <td style={{ padding: '14px 16px', fontWeight: 800, color: '#22b3c1', fontSize: 15, whiteSpace: 'nowrap' }}>
+                                {formatPrice(p.price)}
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: isOpen ? 'rgba(34,179,193,0.1)' : '#fff7ed', color: isOpen ? '#22b3c1' : '#f59e0b' }}>
+                                  <i className={`fa-solid fa-${isOpen ? 'door-open' : 'door-closed'}`} style={{ marginRight: 4 }} />
+                                  {isOpen ? 'Ouvert' : 'Fermé'}
+                                </span>
+                              </td>
+                              <td style={{ padding: '14px 16px' }}>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button onClick={() => addToCart(p, parseInt(medId), group.info.name, group.info.rx)}
+                                    style={{ padding: '7px 13px', borderRadius: 9, background: 'linear-gradient(135deg,#15803d,#16a34a)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', gap: 5 }}>
+                                    <i className="fa-solid fa-cart-plus" /> Commander
+                                  </button>
+                                  <Link href={`/pharmacie/${p.pharmacy_id}`}
+                                    style={{ padding: '7px 10px', borderRadius: 9, background: '#e0f7fa', color: '#22b3c1', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                                    <i className="fa-solid fa-arrow-right" /> Voir
+                                  </Link>
+                                  <Link href={`/medicament/${medId}`}
+                                    style={{ padding: '7px 10px', borderRadius: 9, background: '#f0f9ff', color: '#22b3c1', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                                    <i className="fa-solid fa-pills" /> Fiche
+                                  </Link>
+                                  <a href={'https://www.google.com/maps/dir/?api=1&destination=' + p.latitude + ',' + p.longitude} target="_blank" rel="noreferrer"
+                                    style={{ padding: '7px 10px', borderRadius: 9, background: '#f9fafb', color: '#374151', textDecoration: 'none', fontSize: 12, display: 'flex', alignItems: 'center', border: '1px solid #e5e7eb' }}>
+                                    <i className="fa-solid fa-route" />
+                                  </a>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              ))}
+            </div>
+          ) : (
+            /* Vue en grille */
+            <div className="grid-view">
+              {filteredEntries.map(([medId, group]) => {
+                const bestPrice = Math.min(...group.pharmacies.map(p => p.price));
+                const bestPharmacy = group.pharmacies.find(p => p.price === bestPrice);
+                const isOpen = bestPharmacy ? isPharmacyOpen(bestPharmacy.opening_hours) : false;
+                
+                return (
+                  <div key={medId} className="medicine-card">
+                    <Link href={`/medicament/${medId}`} style={{ textDecoration: 'none' }}>
+                      <div style={{ padding: '20px', background: 'linear-gradient(135deg,#f9fafb,#fff)', borderBottom: '1px solid #f3f4f6', textAlign: 'center' }}>
+                        <div style={{ width: 60, height: 60, borderRadius: 20, background: 'rgba(34,179,193,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', fontSize: 28 }}>
+                          💊
+                        </div>
+                        <h3 style={{ fontSize: 16, fontWeight: 800, color: '#1f2937', margin: '0 0 6px' }}>{group.info.name}</h3>
+                        <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10, background: 'rgba(34,179,193,0.1)', color: '#22b3c1', padding: '2px 8px', borderRadius: 20 }}>
+                            {group.info.category}
+                          </span>
+                          {group.info.rx && (
+                            <span style={{ fontSize: 10, background: '#fffbeb', color: '#92400e', padding: '2px 8px', borderRadius: 20 }}>
+                              Ordonnance
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                    
+                    <div style={{ padding: '16px' }}>
+                      {bestPharmacy && (
+                        <>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
+                            <span style={{ fontSize: 11, color: '#6b7280' }}>À partir de</span>
+                            <span style={{ fontSize: 22, fontWeight: 800, color: '#22b3c1' }}>{formatPrice(bestPrice)}</span>
+                          </div>
+                          <div style={{ marginBottom: 12 }}>
+                            <p style={{ fontSize: 12, color: '#6b7280', margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <i className="fa-solid fa-shop" style={{ fontSize: 11 }} /> {bestPharmacy.pharmacy_name}
+                            </p>
+                            <p style={{ fontSize: 11, color: '#9ca3af', margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <i className="fa-solid fa-location-dot" style={{ fontSize: 10 }} /> {bestPharmacy.address.split(',')[0]}
+                            </p>
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 15, background: isOpen ? '#f0fdf4' : '#fff7ed', color: isOpen ? '#15803d' : '#f59e0b' }}>
+                              <i className={`fa-solid fa-${isOpen ? 'door-open' : 'door-closed'}`} style={{ marginRight: 4 }} />
+                              {isOpen ? 'Ouvert' : 'Fermé'}
+                            </span>
+                            <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: 15, background: stockBg(bestPharmacy.quantity), color: stockColor(bestPharmacy.quantity) }}>
+                              <i className="fa-solid fa-box" style={{ marginRight: 4 }} /> Stock: {bestPharmacy.quantity}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Link href={`/medicament/${medId}`}
+                          style={{ flex: 1, padding: '9px', borderRadius: 12, background: '#f0f9ff', color: '#22b3c1', textDecoration: 'none', fontSize: 12, fontWeight: 600, textAlign: 'center' }}>
+                          <i className="fa-solid fa-info-circle" /> Détails
+                        </Link>
+                        {bestPharmacy && (
+                          <button onClick={() => addToCart(bestPharmacy, parseInt(medId), group.info.name, group.info.rx)}
+                            style={{ flex: 1, padding: '9px', borderRadius: 12, background: 'linear-gradient(135deg,#15803d,#16a34a)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+                            <i className="fa-solid fa-cart-plus" /> Commander
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    
+                    <div style={{ padding: '12px 16px', background: '#f9fafb', borderTop: '1px solid #f3f4f6' }}>
+                      <p style={{ fontSize: 11, color: '#6b7280', margin: 0, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}>
+                        <i className="fa-solid fa-shop" /> {group.pharmacies.length} pharmacie{group.pharmacies.length > 1 ? 's' : ''} disponible{group.pharmacies.length > 1 ? 's' : ''}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Historique des recherches récentes en bas de page */}
+      {searched && searchHistory.length > 0 && filteredEntries.length > 0 && (
+        <div style={{ marginTop: 48, paddingTop: 32, borderTop: '2px solid #e5e7eb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <h3 style={{ fontSize: 14, fontWeight: 700, color: '#1f2937', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <i className="fa-solid fa-clock-rotate-left" style={{ color: '#22b3c1' }} /> Historique des recherches récentes
+            </h3>
+            <button onClick={clearHistory}
+              style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <i className="fa-solid fa-trash-can" /> Effacer tout
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {searchHistory.map((h, i) => (
+              <button
+                key={i}
+                onClick={() => { setInputValue(h); router.push('/recherche?q=' + encodeURIComponent(h)); }}
+                style={{ padding: '8px 16px', borderRadius: 30, background: '#f3f4f6', border: 'none', cursor: 'pointer', fontSize: 13, color: '#374151', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: 6 }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#e0f7fa')}
+                onMouseLeave={e => (e.currentTarget.style.background = '#f3f4f6')}>
+                <i className="fa-solid fa-magnifying-glass" style={{ fontSize: 11, color: '#22b3c1' }} /> {h}
+              </button>
             ))}
           </div>
         </div>
@@ -487,9 +773,15 @@ function SearchPage() {
 
               <div style={{ maxHeight: 200, overflowY: 'auto', padding: '10px 14px' }}>
                 {cart.map(item => (
-                  <div key={item.medicine_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 4px', borderBottom: '1px solid #f1f5f9' }}>
+                  <div key={item.medicine_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 4px', borderBottom: '1px solid #f1f5f9'}}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{item.medicine_name}</div>
+                      <Link href={`/medicament/${item.medicine_id}`} style={{ textDecoration: 'none' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', cursor: 'pointer', transition: 'color 0.2s' }}
+                          onMouseEnter={e => (e.currentTarget.style.color = '#22b3c1')}
+                          onMouseLeave={e => (e.currentTarget.style.color = '#0f172a')}>
+                          {item.medicine_name}
+                        </div>
+                      </Link>
                       <div style={{ fontSize: 11, color: '#64748b' }}>{formatPrice(item.unit_price)} x{item.quantity} = <strong style={{ color: '#22b3c1' }}>{formatPrice(item.unit_price * item.quantity)}</strong></div>
                       {item.requires_rx && <div style={{ fontSize: 10, color: '#f59e0b', fontWeight: 700 }}>Ordonnance requise</div>}
                     </div>
@@ -507,7 +799,7 @@ function SearchPage() {
 
               {hasRx && (
                 <div style={{ margin: '0 14px', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 10, padding: '9px 12px', fontSize: 12, color: '#92400e' }}>
-                  Certains médicaments nécessitent une ordonnance.
+                  <i className="fa-solid fa-file-prescription" style={{ marginRight: 6 }} /> Certains médicaments nécessitent une ordonnance.
                 </div>
               )}
 

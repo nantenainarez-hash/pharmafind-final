@@ -1,320 +1,369 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { orders as ordersApi, Order } from '@/lib/api';
-import { formatPrice, formatTime } from '@/lib/data';
 import { useAuth } from '@/hooks/useAuth';
-import { useRouter } from 'next/navigation';
+import { formatPrice } from '@/lib/data';
 
-const STATUS_CONFIG = {
-  pending:   { label: 'En attente',       color: '#f59e0b', bg: '#fef3c7', icon: 'fa-clock' },
-  confirmed: { label: 'Confirmée',        color: '#0891b2', bg: '#e0f2fe', icon: 'fa-check' },
-  ready:     { label: 'Prête à retirer',  color: '#059669', bg: '#d1fae5', icon: 'fa-bag-shopping' },
-  completed: { label: 'Complétée',        color: '#6b7280', bg: '#f3f4f6', icon: 'fa-circle-check' },
-  cancelled: { label: 'Annulée',          color: '#ef4444', bg: '#fee2e2', icon: 'fa-xmark-circle' },
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+
+type OrderItem = {
+  id: number;
+  medicine_id: number;
+  medicine_name: string;
+  quantity: number;
+  unit_price: number;
+  requires_prescription: boolean;
+  pharmacy_id: number;
+  pharmacy_name: string;
+  pharmacy_address?: string;
+  pharmacy_phone?: string;
+};
+
+type Order = {
+  id: number;
+  order_number: string;
+  status: 'pending' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+  total_amount: number;
+  notes: string;
+  created_at: string;
+  items: OrderItem[];
+};
+
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
+  pending: { label: 'En attente', color: '#f59e0b', bg: '#fffbeb', icon: 'fa-clock' },
+  confirmed: { label: 'Confirmée', color: '#22b3c1', bg: '#e0f7fa', icon: 'fa-check-circle' },
+  preparing: { label: 'Préparation', color: '#3b82f6', bg: '#eff6ff', icon: 'fa-box' },
+  ready: { label: 'Prête', color: '#8b5cf6', bg: '#f5f3ff', icon: 'fa-cube' },
+  completed: { label: 'Terminée', color: '#10b981', bg: '#f0fdf4', icon: 'fa-circle-check' },
+  cancelled: { label: 'Annulée', color: '#ef4444', bg: '#fef2f2', icon: 'fa-ban' },
 };
 
 export default function CommandesPage() {
-  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const [ordersList, setOrdersList]   = useState<Order[]>([]);
-  const [loading, setLoading]         = useState(true);
-  const [selected, setSelected]       = useState<Order | null>(null);
-  const [uploading, setUploading]     = useState(false);
-  const [rxNote, setRxNote]           = useState('');
-  const [rxFile, setRxFile]           = useState<File | null>(null);
-  const [rxPreview, setRxPreview]     = useState<string | null>(null);
-  const [toast, setToast]             = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const { user, loading: authLoading } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
   useEffect(() => {
-    if (!authLoading && !user) router.push('/connexion');
+    if (!authLoading && !user) {
+      router.push('/connexion');
+    }
   }, [user, authLoading, router]);
 
   useEffect(() => {
-    if (user) ordersApi.myOrders().then(setOrdersList).catch(() => {}).finally(() => setLoading(false));
+    if (user) {
+      fetchOrders();
+    }
   }, [user]);
+
+  const getAuthToken = () => {
+    // Essayer plusieurs endroits où le token pourrait être stocké
+    const token = localStorage.getItem('token') || 
+                  localStorage.getItem('access_token') || 
+                  sessionStorage.getItem('token');
+    return token;
+  };
+
+  const fetchOrders = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      
+      const token = getAuthToken();
+      
+      if (!token) {
+        console.error('Token non trouvé');
+        setError('Session expirée. Veuillez vous reconnecter.');
+        setLoading(false);
+        return;
+      }
+
+      console.log('Fetching orders from:', `${API_URL}/orders/`);
+      
+      const response = await fetch(`${API_URL}/orders/`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('Response status:', response.status);
+
+      if (response.status === 401) {
+        // Token expiré ou invalide
+        localStorage.removeItem('token');
+        localStorage.removeItem('access_token');
+        router.push('/connexion');
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(`Erreur ${response.status}: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      console.log('Orders data:', data);
+      
+      // Gérer différents formats de réponse
+      let ordersList = [];
+      if (Array.isArray(data)) {
+        ordersList = data;
+      } else if (data.results && Array.isArray(data.results)) {
+        ordersList = data.results;
+      } else if (data.data && Array.isArray(data.data)) {
+        ordersList = data.data;
+      } else {
+        ordersList = [];
+      }
+      
+      setOrders(ordersList);
+    } catch (err: any) {
+      console.error('Erreur fetchOrders:', err);
+      setError(err.message || 'Impossible de charger vos commandes');
+      setOrders([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelOrder = async (orderId: number) => {
+    if (!confirm('Annuler cette commande ?')) return;
+    
+    try {
+      const token = getAuthToken();
+      if (!token) throw new Error('Non authentifié');
+
+      const response = await fetch(`${API_URL}/orders/${orderId}/cancel/`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Impossible d\'annuler la commande');
+      }
+
+      showToast('Commande annulée', 'ok');
+      fetchOrders(); // Rafraîchir la liste
+    } catch (err: any) {
+      showToast(err.message || 'Erreur lors de l\'annulation', 'err');
+    }
+  };
 
   const showToast = (msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3500);
   };
 
-  const handleCancel = async (order: Order) => {
-    if (!confirm(`Annuler la commande CMD-${String(order.id).padStart(4, '0')} ?`)) return;
+  const getStatus = (status: string) => STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+
+  const formatDate = (dateStr: string) => {
     try {
-      await ordersApi.cancelOrder(order.id);
-      setOrdersList(prev => prev.map(o => o.id === order.id ? { ...o, status: 'cancelled', status_label: 'Annulée' } : o));
-      if (selected?.id === order.id) setSelected(prev => prev ? { ...prev, status: 'cancelled', status_label: 'Annulée' } : null);
-      showToast('Commande annulée.');
-    } catch (e: any) { showToast(e.message || 'Erreur', 'err'); }
+      const date = new Date(dateStr);
+      return date.toLocaleDateString('fr-FR', { 
+        day: 'numeric', 
+        month: 'long', 
+        year: 'numeric', 
+        hour: '2-digit', 
+        minute: '2-digit' 
+      });
+    } catch {
+      return dateStr;
+    }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setRxFile(f);
-    setRxPreview(URL.createObjectURL(f));
-  };
+  if (authLoading || loading) {
+    return (
+      <>
+        <Navbar />
+        <div style={{ minHeight: '100vh', background: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 80 }}>
+          <div style={{ textAlign: 'center' }}>
+            <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: 40, color: '#22b3c1' }} />
+            <p style={{ marginTop: 16, color: '#6b7280' }}>Chargement de vos commandes...</p>
+          </div>
+        </div>
+        <Footer />
+      </>
+    );
+  }
 
-  const handleUploadRx = async () => {
-    if (!selected || !rxFile) return;
-    setUploading(true);
-    try {
-      const rx = await ordersApi.uploadPrescription(selected.id, rxFile, rxNote);
-      setSelected(prev => prev ? { ...prev, prescription: rx } : null);
-      setOrdersList(prev => prev.map(o => o.id === selected.id ? { ...o, prescription: rx } : o));
-      showToast('Ordonnance envoyée !');
-      setRxFile(null); setRxPreview(null); setRxNote('');
-    } catch (e: any) { showToast(e.message || 'Erreur upload', 'err'); }
-    finally { setUploading(false); }
-  };
-
-  if (authLoading || !user) return null;
+  if (!user) return null;
 
   return (
     <>
-      <style>{`
-        .ocard{transition:all .25s cubic-bezier(.16,1,.3,1)}
-        .ocard:hover{transform:translateY(-3px);box-shadow:0 16px 48px rgba(0,0,0,0.1)!important;border-color:#22b3c130!important}
-        .ocard.active{border-color:#22b3c1!important;box-shadow:0 0 0 3px rgba(34,179,193,0.12)!important}
-        .cancel-btn{transition:all .2s}
-        .cancel-btn:hover{background:#fee2e2!important;color:#dc2626!important;border-color:#fca5a5!important}
-        .upload-zone{transition:all .2s;cursor:pointer}
-        .upload-zone:hover{border-color:#22b3c1!important;background:#f0fdff!important}
-        .upload-btn{transition:all .2s}
-        .upload-btn:hover{background:#1a9eb0!important;transform:translateY(-1px);box-shadow:0 8px 20px rgba(34,179,193,0.4)!important}
-        @keyframes slide-in{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:translateY(0)}}
-        .toast{animation:slide-in .3s ease}
-      `}</style>
-
       <Navbar />
-
-      {/* Toast */}
-      {toast && (
-        <div className="toast" style={{ position: 'fixed', top: 80, right: 24, zIndex: 9999, padding: '12px 22px', borderRadius: 14, background: toast.type === 'ok' ? '#059669' : '#dc2626', color: '#fff', fontWeight: 700, fontSize: 14, boxShadow: '0 8px 28px rgba(0,0,0,0.2)' }}>
-          <i className={`fa-solid ${toast.type === 'ok' ? 'fa-circle-check' : 'fa-circle-xmark'}`} style={{ marginRight: 8 }} />{toast.msg}
-        </div>
-      )}
-
-      <main style={{ minHeight: '100vh', background: '#f8fafc', paddingTop: 78 }}>
-        <div style={{ maxWidth: 1200, margin: '0 auto', padding: '40px 28px' }}>
-
+      <div style={{ minHeight: '100vh', background: '#f9fafb', paddingTop: 80 }}>
+        <div style={{ maxWidth: 1000, margin: '0 auto', padding: '20px 24px 60px' }}>
+          
           {/* Header */}
-          <div style={{ marginBottom: 36 }}>
-            <h1 style={{ fontSize: 32, fontWeight: 900, color: '#0f172a', letterSpacing: '-0.04em', marginBottom: 8 }}>
-              <i className="fa-solid fa-bag-shopping" style={{ color: '#22b3c1', marginRight: 14, fontSize: 26 }} />Mes commandes
-            </h1>
-            <p style={{ color: '#64748b', fontSize: 14.5 }}>Suivez vos commandes et uploadez vos ordonnances</p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28, flexWrap: 'wrap', gap: 16 }}>
+            <div>
+              <h1 style={{ fontSize: 28, fontWeight: 800, color: '#1f2937', marginBottom: 4 }}>Mes commandes</h1>
+              <p style={{ color: '#6b7280', fontSize: 14 }}>Suivez l'état de vos commandes en temps réel</p>
+            </div>
+            <Link href="/recherche" style={{ padding: '10px 20px', borderRadius: 12, background: '#22b3c1', color: '#fff', textDecoration: 'none', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <i className="fa-solid fa-cart-shopping" /> Nouvelle commande
+            </Link>
           </div>
 
-          {loading ? (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20 }}>
-              {[1,2,3].map(i => <div key={i} style={{ height: 160, borderRadius: 20, background: 'linear-gradient(90deg,#f1f5f9 25%,#e8edf2 50%,#f1f5f9 75%)', backgroundSize: '200% 100%', animation: 'sk 1.5s ease infinite' }} />)}
+          {/* Toast notification */}
+          {toast && (
+            <div style={{ 
+              position: 'fixed', 
+              top: 100, 
+              right: 24, 
+              zIndex: 1000, 
+              background: toast.type === 'ok' ? '#10b981' : '#ef4444', 
+              color: '#fff', 
+              padding: '12px 20px', 
+              borderRadius: 12, 
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10
+            }}>
+              <i className={`fa-solid ${toast.type === 'ok' ? 'fa-check-circle' : 'fa-exclamation-circle'}`} />
+              {toast.msg}
             </div>
-          ) : ordersList.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '80px 20px' }}>
-              <div style={{ width: 80, height: 80, borderRadius: 24, background: '#e0f7fa', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', fontSize: 32, color: '#22b3c1' }}>
-                <i className="fa-solid fa-bag-shopping" />
+          )}
+
+          {/* Error message */}
+          {error && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: '16px 20px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
+              <i className="fa-solid fa-circle-exclamation" style={{ color: '#dc2626', fontSize: 20 }} />
+              <div>
+                <p style={{ fontWeight: 600, color: '#991b1b', margin: 0 }}>Erreur de chargement</p>
+                <p style={{ fontSize: 13, color: '#7f1d1d', margin: '4px 0 0' }}>{error}</p>
               </div>
-              <h3 style={{ fontSize: 20, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Aucune commande</h3>
-              <p style={{ color: '#64748b', marginBottom: 24 }}>Recherchez des médicaments et passez votre première commande</p>
-              <Link href="/recherche" style={{ padding: '12px 28px', borderRadius: 50, background: '#22b3c1', color: '#fff', textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>
-                <i className="fa-solid fa-magnifying-glass" style={{ marginRight: 8 }} />Rechercher
+              <button onClick={fetchOrders} style={{ marginLeft: 'auto', padding: '6px 12px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
+                Réessayer
+              </button>
+            </div>
+          )}
+
+          {/* Liste des commandes */}
+          {orders.length === 0 && !error && !loading ? (
+            <div style={{ background: '#fff', borderRadius: 20, padding: '60px 20px', textAlign: 'center', border: '1px solid #e5e7eb' }}>
+              <i className="fa-solid fa-receipt" style={{ fontSize: 56, color: '#d1d5db', marginBottom: 16 }} />
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: '#374151', marginBottom: 8 }}>Aucune commande</h3>
+              <p style={{ color: '#6b7280', marginBottom: 24 }}>Vous n'avez pas encore passé de commande.</p>
+              <Link href="/recherche" style={{ padding: '12px 28px', borderRadius: 12, background: 'linear-gradient(135deg, #22b3c1, #0e9eb5)', color: '#fff', textDecoration: 'none', fontWeight: 600 }}>
+                <i className="fa-solid fa-search" style={{ marginRight: 8 }} /> Rechercher un médicament
               </Link>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: selected ? '1fr 420px' : '1fr', gap: 28, alignItems: 'start' }}>
-
-              {/* Orders list */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {ordersList.map(order => {
-                  const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.pending;
-                  const isActive = selected?.id === order.id;
-                  return (
-                    <div key={order.id} className={`ocard${isActive ? ' active' : ''}`}
-                      onClick={() => setSelected(isActive ? null : order)}
-                      style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 20, padding: '20px 22px', cursor: 'pointer', boxShadow: '0 2px 12px rgba(0,0,0,0.04)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          <div style={{ width: 44, height: 44, borderRadius: 14, background: cfg.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: cfg.color }}>
-                            <i className={`fa-solid ${cfg.icon}`} />
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a' }}>CMD-{String(order.id).padStart(4, '0')}</div>
-                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{order.pharmacy_name}</div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                          <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 50, background: cfg.bg, color: cfg.color }}>
-                            {cfg.label}
-                          </span>
-                          <span style={{ fontSize: 12, color: '#94a3b8' }}>{formatTime(order.created_at)}</span>
-                        </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {orders.map(order => {
+                const statusConfig = getStatus(order.status);
+                return (
+                  <div key={order.id} style={{ background: '#fff', borderRadius: 20, overflow: 'hidden', border: '1px solid #e5e7eb', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+                    {/* Header commande */}
+                    <div style={{ padding: '16px 20px', background: '#f9fafb', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                      <div>
+                        <div style={{ fontSize: 12, color: '#6b7280' }}>Commande</div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{order.order_number || `#${order.id}`}</div>
                       </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          {order.items.slice(0, 3).map(item => (
-                            <span key={item.id} style={{ fontSize: 11.5, color: '#475569', background: '#f8fafc', padding: '4px 10px', borderRadius: 50, border: '1px solid #f1f5f9', fontWeight: 600 }}>
-                              {item.quantity}× {item.medicine_name}
-                            </span>
-                          ))}
-                          {order.items.length > 3 && (
-                            <span style={{ fontSize: 11.5, color: '#94a3b8', padding: '4px 10px' }}>+{order.items.length - 3} autres</span>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          {order.has_rx_medicine && !order.prescription && (
-                            <span style={{ fontSize: 11, fontWeight: 700, color: '#d97706', background: '#fef3c7', padding: '4px 10px', borderRadius: 50, display: 'flex', alignItems: 'center', gap: 5 }}>
-                              <i className="fa-solid fa-file-medical" style={{ fontSize: 10 }} /> Ordonnance requise
-                            </span>
-                          )}
-                          {order.prescription?.verified && (
-                            <span style={{ fontSize: 11, fontWeight: 700, color: '#059669', background: '#d1fae5', padding: '4px 10px', borderRadius: 50 }}>
-                              <i className="fa-solid fa-shield-halved" style={{ marginRight: 4 }} /> Vérifiée
-                            </span>
-                          )}
-                          <strong style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{formatPrice(order.total_price)}</strong>
-                        </div>
+                      <div>
+                        <div style={{ fontSize: 12, color: '#6b7280' }}>Date</div>
+                        <div style={{ fontSize: 13, fontWeight: 500 }}>{formatDate(order.created_at)}</div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Detail panel */}
-              {selected && (
-                <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 24, overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.08)', position: 'sticky', top: 90 }}>
-                  {/* Panel header */}
-                  <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div>
-                      <div style={{ fontWeight: 900, fontSize: 16, color: '#0f172a' }}>CMD-{String(selected.id).padStart(4, '0')}</div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{selected.pharmacy_name}</div>
-                    </div>
-                    <button onClick={() => setSelected(null)} style={{ width: 32, height: 32, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', cursor: 'pointer', fontSize: 14, color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <i className="fa-solid fa-xmark" />
-                    </button>
-                  </div>
-
-                  <div style={{ padding: '20px 24px', maxHeight: '70vh', overflowY: 'auto' }}>
-                    {/* Status */}
-                    <div style={{ marginBottom: 20 }}>
-                      {(() => { const cfg = STATUS_CONFIG[selected.status]; return (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderRadius: 14, background: cfg.bg, border: `1px solid ${cfg.color}20` }}>
-                          <i className={`fa-solid ${cfg.icon}`} style={{ color: cfg.color, fontSize: 16 }} />
-                          <div>
-                            <div style={{ fontWeight: 800, color: cfg.color, fontSize: 13 }}>{cfg.label}</div>
-                            <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Mis à jour {formatTime(selected.updated_at)}</div>
-                          </div>
-                        </div>
-                      );})()}
-                    </div>
-
-                    {/* Items */}
-                    <div style={{ marginBottom: 20 }}>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Médicaments</div>
-                      {selected.items.map(item => (
-                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f8fafc' }}>
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>{item.medicine_name}</div>
-                            <div style={{ fontSize: 12, color: '#64748b' }}>Qté: {item.quantity} × {formatPrice(item.unit_price)}</div>
-                          </div>
-                          <strong style={{ color: '#0f172a', fontSize: 14 }}>{formatPrice(item.subtotal)}</strong>
-                        </div>
-                      ))}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0 0', fontWeight: 900, fontSize: 15, color: '#0f172a' }}>
-                        <span>Total</span><span style={{ color: '#22b3c1' }}>{formatPrice(selected.total_price)}</span>
+                      <div>
+                        <div style={{ fontSize: 12, color: '#6b7280' }}>Total</div>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: '#22b3c1' }}>{formatPrice(order.total_amount)}</div>
                       </div>
-                    </div>
-
-                    {/* Note */}
-                    {selected.note && (
-                      <div style={{ marginBottom: 20, padding: '12px 14px', borderRadius: 12, background: '#f8fafc', border: '1px solid #f1f5f9' }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', marginBottom: 4 }}>NOTE</div>
-                        <p style={{ fontSize: 13, color: '#475569' }}>{selected.note}</p>
+                      <div>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 50, background: statusConfig.bg, color: statusConfig.color, fontSize: 12, fontWeight: 600 }}>
+                          <i className={`fa-solid ${statusConfig.icon}`} /> {statusConfig.label}
+                        </span>
                       </div>
-                    )}
-
-                    {/* Prescription section */}
-                    {selected.has_rx_medicine && (
-                      <div style={{ marginBottom: 20 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
-                          <i className="fa-solid fa-file-medical" style={{ color: '#d97706', marginRight: 6 }} />Ordonnance
-                        </div>
-
-                        {selected.prescription ? (
-                          <div style={{ border: '1.5px solid #a7f3d0', borderRadius: 16, overflow: 'hidden' }}>
-                            {selected.prescription.image_url && (
-                              <img src={selected.prescription.image_url} alt="Ordonnance" style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }} />
-                            )}
-                            <div style={{ padding: '12px 14px', background: selected.prescription.verified ? '#f0fdf4' : '#fef9ec' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <i className={`fa-solid ${selected.prescription.verified ? 'fa-shield-halved' : 'fa-clock'}`}
-                                  style={{ color: selected.prescription.verified ? '#059669' : '#d97706', fontSize: 13 }} />
-                                <span style={{ fontWeight: 700, fontSize: 12.5, color: selected.prescription.verified ? '#059669' : '#d97706' }}>
-                                  {selected.prescription.verified ? 'Ordonnance vérifiée par le pharmacien' : 'En attente de vérification'}
-                                </span>
-                              </div>
-                              {selected.prescription.note && <p style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{selected.prescription.note}</p>}
-                            </div>
-                            {/* Allow re-upload if not verified */}
-                            {!selected.prescription.verified && (
-                              <button onClick={() => { setRxFile(null); setRxPreview(null); setSelected(prev => prev ? { ...prev, prescription: null } : null); }}
-                                style={{ width: '100%', padding: '10px', background: '#fef3c7', border: 'none', color: '#d97706', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', fontFamily: 'Poppins,sans-serif' }}>
-                                <i className="fa-solid fa-arrow-rotate-left" style={{ marginRight: 6 }} />Remplacer l&apos;ordonnance
-                              </button>
-                            )}
-                          </div>
-                        ) : selected.status !== 'cancelled' && selected.status !== 'completed' ? (
-                          <div>
-                            <p style={{ fontSize: 12.5, color: '#d97706', background: '#fef3c7', padding: '10px 14px', borderRadius: 12, marginBottom: 14, border: '1px solid #fde68a' }}>
-                              <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: 6 }} />Ce médicament requiert une ordonnance. Uploadez-la pour confirmer votre commande.
-                            </p>
-
-                            {rxPreview && (
-                              <div style={{ borderRadius: 12, overflow: 'hidden', marginBottom: 12, border: '1px solid #e2e8f0' }}>
-                                <img src={rxPreview} alt="Preview" style={{ width: '100%', maxHeight: 160, objectFit: 'cover' }} />
-                              </div>
-                            )}
-
-                            <div className="upload-zone" onClick={() => fileRef.current?.click()}
-                              style={{ border: '2px dashed #cbd5e1', borderRadius: 14, padding: '20px', textAlign: 'center', background: '#f8fafc', marginBottom: 10 }}>
-                              <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: 28, color: '#94a3b8', marginBottom: 8, display: 'block' }} />
-                              <div style={{ fontWeight: 700, fontSize: 13, color: '#475569' }}>{rxFile ? rxFile.name : 'Cliquez pour choisir une image'}</div>
-                              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>JPG, PNG, PDF — max 5 Mo</div>
-                              <input ref={fileRef} type="file" accept="image/*,application/pdf" onChange={handleFileChange} style={{ display: 'none' }} />
-                            </div>
-
-                            <textarea placeholder="Note optionnelle pour le pharmacien..." value={rxNote} onChange={e => setRxNote(e.target.value)}
-                              style={{ width: '100%', borderRadius: 12, border: '1.5px solid #e2e8f0', padding: '10px 14px', fontSize: 13, fontFamily: 'Poppins,sans-serif', resize: 'none', height: 70, outline: 'none', marginBottom: 10 }} />
-
-                            <button onClick={handleUploadRx} disabled={!rxFile || uploading} className="upload-btn"
-                              style={{ width: '100%', padding: '12px', borderRadius: 12, background: rxFile ? '#22b3c1' : '#e2e8f0', color: rxFile ? '#fff' : '#94a3b8', border: 'none', fontWeight: 800, fontSize: 14, cursor: rxFile ? 'pointer' : 'not-allowed', fontFamily: 'Poppins,sans-serif', boxShadow: rxFile ? '0 6px 18px rgba(34,179,193,0.35)' : 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                              {uploading ? <><i className="fa-solid fa-spinner fa-spin" />Envoi...</> : <><i className="fa-solid fa-cloud-arrow-up" />Envoyer l&apos;ordonnance</>}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    )}
-
-                    {/* Cancel */}
-                    {(selected.status === 'pending' || selected.status === 'confirmed') && (
-                      <button onClick={() => handleCancel(selected)} className="cancel-btn"
-                        style={{ width: '100%', padding: '11px', borderRadius: 12, background: 'transparent', border: '1.5px solid #fca5a5', color: '#ef4444', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-xmark" />Annuler la commande
+                      <button onClick={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#22b3c1', padding: 8 }}>
+                        <i className={`fa-solid fa-chevron-${selectedOrder?.id === order.id ? 'up' : 'down'}`} />
                       </button>
+                    </div>
+
+                    {/* Détails expansibles */}
+                    {selectedOrder?.id === order.id && (
+                      <div style={{ padding: '20px' }}>
+                        {/* Pharmacie */}
+                        {order.items[0] && (
+                          <div style={{ marginBottom: 20, padding: 12, background: '#f0f9ff', borderRadius: 12 }}>
+                            <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>🏪 Pharmacie</div>
+                            <div style={{ fontWeight: 700 }}>{order.items[0].pharmacy_name}</div>
+                            {order.items[0].pharmacy_address && (
+                              <div style={{ fontSize: 13, color: '#6b7280' }}>📍 {order.items[0].pharmacy_address}</div>
+                            )}
+                            {order.items[0].pharmacy_phone && (
+                              <div style={{ fontSize: 13, color: '#6b7280' }}>📞 {order.items[0].pharmacy_phone}</div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Articles */}
+                        <div style={{ marginBottom: 20 }}>
+                          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>📦 Articles commandés</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                            {order.items.map((item, idx) => (
+                              <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
+                                <div>
+                                  <div style={{ fontWeight: 600 }}>{item.medicine_name}</div>
+                                  <div style={{ fontSize: 12, color: '#6b7280' }}>Quantité: {item.quantity}</div>
+                                  {item.requires_prescription && (
+                                    <div style={{ fontSize: 11, color: '#f59e0b' }}>
+                                      <i className="fa-solid fa-file-prescription" /> Ordonnance requise
+                                    </div>
+                                  )}
+                                </div>
+                                <div style={{ fontWeight: 700, color: '#22b3c1' }}>{formatPrice(item.unit_price * item.quantity)}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Note */}
+                        {order.notes && (
+                          <div style={{ marginBottom: 20, padding: 12, background: '#fef3c7', borderRadius: 12 }}>
+                            <div style={{ fontSize: 12, color: '#92400e', marginBottom: 4 }}>📝 Note pour la pharmacie</div>
+                            <div style={{ fontSize: 13, color: '#92400e' }}>{order.notes}</div>
+                          </div>
+                        )}
+
+                        {/* Actions */}
+                        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', borderTop: '1px solid #e5e7eb', paddingTop: 16 }}>
+                          {order.status === 'pending' && (
+                            <button onClick={() => cancelOrder(order.id)} style={{ padding: '8px 16px', borderRadius: 10, background: '#fee2e2', color: '#dc2626', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 500 }}>
+                              <i className="fa-solid fa-ban" /> Annuler la commande
+                            </button>
+                          )}
+                          <Link href={`/suivi-commande/${order.id}`} style={{ padding: '8px 16px', borderRadius: 10, background: '#f3f4f6', color: '#374151', textDecoration: 'none', fontSize: 13, fontWeight: 500 }}>
+                            <i className="fa-solid fa-truck" /> Suivre
+                          </Link>
+                        </div>
+                      </div>
                     )}
                   </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           )}
         </div>
-      </main>
+      </div>
       <Footer />
+      
+      <style>{`
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateX(20px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+      `}</style>
     </>
   );
 }

@@ -103,14 +103,27 @@ export default function Navbar() {
                     </Link>
                   </>
                 )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8,
-                  padding: '6px 14px', borderRadius: 25,
-                  background: 'rgba(255,255,255,0.18)', color: '#fff',
-                  fontSize: 13, fontWeight: 600,
+                {user.role === 'client' && (
+                  <Link href="/commandes" style={{
+                    display: 'flex', alignItems: 'center', gap: 7,
+                    padding: '7px 16px', borderRadius: 25,
+                    background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)',
+                    color: '#fff', fontSize: 13, fontWeight: 600, textDecoration: 'none',
+                  }} className="hidden-mobile">
+                    <i className="fa-solid fa-bag-shopping" style={{ fontSize: 12 }} /> Commandes
+                  </Link>
+                )}
+                <Link href="/profil" style={{
+                  display: 'flex', alignItems: 'center', gap: 8,
+                  padding: '6px 14px 6px 8px', borderRadius: 25,
+                  background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.22)',
+                  color: '#fff', fontSize: 13, fontWeight: 600, textDecoration: 'none',
                 }} className="hidden-mobile">
-                  <i className="fa-solid fa-user-circle" style={{ fontSize: 14 }} />
+                  <div style={{ width:26, height:26, borderRadius:'50%', background:'linear-gradient(135deg,#22b3c1,#1a8d99)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:900, color:'#fff' }}>
+                    {user.username?.[0]?.toUpperCase()}
+                  </div>
                   {user.username}
-                </div>
+                </Link>
                 <button onClick={handleLogout} style={{
                   padding: '7px 16px', borderRadius: 25,
                   background: 'transparent', border: '1px solid rgba(255,255,255,0.35)',
