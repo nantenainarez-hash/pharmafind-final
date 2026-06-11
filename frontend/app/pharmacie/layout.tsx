@@ -26,6 +26,11 @@ export default function PharmacieLayout({ children }: { children: React.ReactNod
     if (isPublic) return;
     const token = localStorage.getItem('pharmafind_token');
     if (!token) return;
+    // Vérifier le rôle depuis localStorage avant d'appeler l'API pharmacien
+    try {
+      const storedUser = JSON.parse(localStorage.getItem('pharmafind_user') || '{}');
+      if (storedUser.role !== 'pharmacy') return;
+    } catch { return; }
     ordersApi.pharmacyOrders({ status: 'pending' })
       .then(res => setPendingCount(res.count || res.data?.length || 0))
       .catch(() => {});

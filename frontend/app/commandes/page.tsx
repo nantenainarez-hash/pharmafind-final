@@ -1,3 +1,4 @@
+// app/commandes/page.tsx
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -8,6 +9,15 @@ import { useAuth } from '@/hooks/useAuth';
 import { formatPrice } from '@/lib/data';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+
+// Helper pour les requêtes authentifiées
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('pharmafind_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token && { 'Authorization': `Token ${token}` }),
+  };
+};
 
 type OrderItem = {
   id: number;
@@ -27,7 +37,9 @@ type Order = {
   order_number: string;
   status: 'pending' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
   total_amount: number;
+  total_price?: number;
   notes: string;
+  note?: string;
   created_at: string;
   items: OrderItem[];
 };
@@ -50,80 +62,41 @@ export default function CommandesPage() {
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
+  // Rediriger si non authentifié
   useEffect(() => {
     if (!authLoading && !user) {
       router.push('/connexion');
     }
   }, [user, authLoading, router]);
 
+  // Charger les commandes quand l'utilisateur est connecté
   useEffect(() => {
     if (user) {
       fetchOrders();
     }
   }, [user]);
 
-  const getAuthToken = () => {
-    // Essayer plusieurs endroits où le token pourrait être stocké
-    const token = localStorage.getItem('token') || 
-                  localStorage.getItem('access_token') || 
-                  sessionStorage.getItem('token');
-    return token;
-  };
-
   const fetchOrders = async () => {
     try {
       setLoading(true);
       setError('');
       
-      const token = getAuthToken();
-      
-      if (!token) {
-        console.error('Token non trouvé');
-        setError('Session expirée. Veuillez vous reconnecter.');
-        setLoading(false);
-        return;
-      }
-
-      console.log('Fetching orders from:', `${API_URL}/orders/`);
-      
+      // CORRECTION: Utiliser GET /api/orders/ (pas /my/)
+      console.log('Chargement des commandes...');
       const response = await fetch(`${API_URL}/orders/`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        headers: getAuthHeaders(),
       });
-
-      console.log('Response status:', response.status);
-
-      if (response.status === 401) {
-        // Token expiré ou invalide
-        localStorage.removeItem('token');
-        localStorage.removeItem('access_token');
-        router.push('/connexion');
-        return;
-      }
-
+      
       if (!response.ok) {
-        throw new Error(`Erreur ${response.status}: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      console.log('Orders data:', data);
-      
-      // Gérer différents formats de réponse
-      let ordersList = [];
-      if (Array.isArray(data)) {
-        ordersList = data;
-      } else if (data.results && Array.isArray(data.results)) {
-        ordersList = data.results;
-      } else if (data.data && Array.isArray(data.data)) {
-        ordersList = data.data;
-      } else {
-        ordersList = [];
+        throw new Error(`HTTP ${response.status}`);
       }
       
-      setOrders(ordersList);
+      const ordersList = await response.json();
+      console.log('Commandes chargées:', ordersList);
+      
+      // S'assurer que ordersList est un tableau
+      const ordersArray = Array.isArray(ordersList) ? ordersList : [];
+      setOrders(ordersArray);
     } catch (err: any) {
       console.error('Erreur fetchOrders:', err);
       setError(err.message || 'Impossible de charger vos commandes');
@@ -137,21 +110,17 @@ export default function CommandesPage() {
     if (!confirm('Annuler cette commande ?')) return;
     
     try {
-      const token = getAuthToken();
-      if (!token) throw new Error('Non authentifié');
-
-      const response = await fetch(`${API_URL}/orders/${orderId}/cancel/`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+      // CORRECTION: DELETE /api/orders/<id>/
+      const response = await fetch(`${API_URL}/orders/${orderId}/`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
       });
-
+      
       if (!response.ok) {
-        throw new Error('Impossible d\'annuler la commande');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || `HTTP ${response.status}`);
       }
-
+      
       showToast('Commande annulée', 'ok');
       fetchOrders(); // Rafraîchir la liste
     } catch (err: any) {
@@ -181,6 +150,11 @@ export default function CommandesPage() {
     }
   };
 
+  // Si pas connecté, ne pas afficher
+  if (!authLoading && !user) {
+    return null;
+  }
+
   if (authLoading || loading) {
     return (
       <>
@@ -195,8 +169,6 @@ export default function CommandesPage() {
       </>
     );
   }
-
-  if (!user) return null;
 
   return (
     <>
@@ -264,6 +236,8 @@ export default function CommandesPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
               {orders.map(order => {
                 const statusConfig = getStatus(order.status);
+                const total = order.total_amount || order.total_price || 0;
+                const note = order.notes || order.note || '';
                 return (
                   <div key={order.id} style={{ background: '#fff', borderRadius: 20, overflow: 'hidden', border: '1px solid #e5e7eb', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
                     {/* Header commande */}
@@ -278,7 +252,7 @@ export default function CommandesPage() {
                       </div>
                       <div>
                         <div style={{ fontSize: 12, color: '#6b7280' }}>Total</div>
-                        <div style={{ fontSize: 18, fontWeight: 800, color: '#22b3c1' }}>{formatPrice(order.total_amount)}</div>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: '#22b3c1' }}>{formatPrice(total)}</div>
                       </div>
                       <div>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 50, background: statusConfig.bg, color: statusConfig.color, fontSize: 12, fontWeight: 600 }}>
@@ -294,7 +268,7 @@ export default function CommandesPage() {
                     {selectedOrder?.id === order.id && (
                       <div style={{ padding: '20px' }}>
                         {/* Pharmacie */}
-                        {order.items[0] && (
+                        {order.items && order.items[0] && (
                           <div style={{ marginBottom: 20, padding: 12, background: '#f0f9ff', borderRadius: 12 }}>
                             <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>🏪 Pharmacie</div>
                             <div style={{ fontWeight: 700 }}>{order.items[0].pharmacy_name}</div>
@@ -311,7 +285,7 @@ export default function CommandesPage() {
                         <div style={{ marginBottom: 20 }}>
                           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>📦 Articles commandés</div>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                            {order.items.map((item, idx) => (
+                            {order.items && order.items.map((item, idx) => (
                               <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
                                 <div>
                                   <div style={{ fontWeight: 600 }}>{item.medicine_name}</div>
@@ -329,10 +303,10 @@ export default function CommandesPage() {
                         </div>
 
                         {/* Note */}
-                        {order.notes && (
+                        {note && (
                           <div style={{ marginBottom: 20, padding: 12, background: '#fef3c7', borderRadius: 12 }}>
                             <div style={{ fontSize: 12, color: '#92400e', marginBottom: 4 }}>📝 Note pour la pharmacie</div>
-                            <div style={{ fontSize: 13, color: '#92400e' }}>{order.notes}</div>
+                            <div style={{ fontSize: 13, color: '#92400e' }}>{note}</div>
                           </div>
                         )}
 
@@ -357,13 +331,6 @@ export default function CommandesPage() {
         </div>
       </div>
       <Footer />
-      
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateX(20px); }
-          to { opacity: 1; transform: translateX(0); }
-        }
-      `}</style>
     </>
   );
 }

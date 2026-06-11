@@ -3,9 +3,9 @@ from . import views
 
 urlpatterns = [
     path('', views.PharmacyListView.as_view(), name='pharmacy-list'),
-    path('<int:pk>/', views.PharmacyDetailView.as_view(), name='pharmacy-detail'),
-    path('nearby/', views.NearbyPharmaciesView.as_view(), name='nearby'),
+    path('nearby/', views.PharmacyNearbyView.as_view(), name='nearby'),
+    path('stats/', views.PharmacyStatsView.as_view(), name='stats'),
     path('register/', views.PharmacyRegisterView.as_view(), name='pharmacy-register'),
-    path('dashboard/', views.PharmacyDashboardView.as_view(), name='pharmacy-dashboard'),
-    path('stats/', views.StatsView.as_view(), name='stats'),
+    path('dashboard/', views.PharmacyDashboardView.as_view(), name='dashboard'),
+    path('<int:pk>/', views.PharmacyDetailView.as_view(), name='pharmacy-detail'),
 ]

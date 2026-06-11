@@ -34,15 +34,33 @@ export interface Pharmacy {
   updated_at: string;
 }
 
-// ─── Medicine ─────────────────────────────────────────────────────────────────
+// ─── Medicine (liste) ─────────────────────────────────────────────────────────
 
 export interface Medicine {
   id: number;
   name: string;
+  generic_name: string;
   category: string;
   description: string;
   requires_prescription: boolean;
+  form: string;
+  dosage_strength: string;
+  photo: string | null;
   created_at: string;
+}
+
+// ─── Medicine (détail complet) ────────────────────────────────────────────────
+
+export interface MedicineDetail extends Medicine {
+  composition: string;
+  indications: string;
+  contraindications: string;
+  side_effects: string;
+  dosage: string;
+  storage: string;
+  laboratory: string;
+  amm_number: string;
+  updated_at: string;
 }
 
 // ─── Stock ────────────────────────────────────────────────────────────────────
@@ -59,6 +77,23 @@ export interface StockItem {
   updated_at: string;
 }
 
+// ─── Stock par pharmacie (page détail médicament) ─────────────────────────────
+
+export interface PharmacyStock {
+  pharmacy_id: number;
+  pharmacy_name: string;
+  address: string;
+  phone: string;
+  latitude: number;
+  longitude: number;
+  opening_hours: string;
+  verified: boolean;
+  quantity: number;
+  price: number;
+  distance: number | null;
+  updated_at: string;
+}
+
 // ─── Search ───────────────────────────────────────────────────────────────────
 
 export interface SearchResult {
@@ -67,6 +102,7 @@ export interface SearchResult {
   category: string;
   description: string;
   requires_prescription: boolean;
+  photo: string | null;
   pharmacy_id: number;
   pharmacy_name: string;
   address: string;
@@ -86,6 +122,7 @@ export interface GroupedResult {
     category: string;
     desc: string;
     rx: boolean;
+    photo: string | null;
   };
   pharmacies: SearchResult[];
 }
@@ -111,41 +148,30 @@ export interface Stats {
 
 export interface OrderItem {
   id: number;
-  medicine: number;
   medicine_name: string;
-  medicine_requires_prescription: boolean;
   quantity: number;
   unit_price: number;
   subtotal: number;
+  requires_prescription: boolean;
 }
-
-export type OrderStatus = 'pending' | 'confirmed' | 'ready' | 'completed' | 'cancelled';
 
 export interface Order {
   id: number;
-  client: number;
-  client_name: string;
-  client_phone: string;
-  pharmacy: number;
   pharmacy_name: string;
-  pharmacy_address: string;
-  status: OrderStatus;
-  status_display: string;
-  prescription: string | null;
-  prescription_url: string | null;
-  notes: string;
-  pharmacy_notes: string;
-  total_price: number;
+  pharmacy_phone?: string;
+  status: string;
+  status_label: string;
   items: OrderItem[];
-  has_prescription_medicine: boolean;
+  total_price: number;
+  note: string;
+  has_rx_medicine: boolean;
+  prescription: {
+    id: number;
+    image_url: string | null;
+    note: string;
+    verified: boolean;
+    created_at: string;
+  } | null;
   created_at: string;
   updated_at: string;
-}
-
-export interface CartItem {
-  medicine_id: number;
-  medicine_name: string;
-  quantity: number;
-  unit_price: number;
-  requires_prescription: boolean;
 }

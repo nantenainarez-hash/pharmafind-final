@@ -68,8 +68,14 @@ export default function DashboardPage() {
       setAllMeds(Array.isArray(meds) ? meds : (meds.results || []));
       const stockRes: any = await medicinesApi.getStock(ph.id);
       setStock(Array.isArray(stockRes) ? stockRes : (stockRes.results || []));
-    } catch {
-      flash('Impossible de charger les données.', 'err');
+    } catch (err: any) {
+      // Si pas de pharmacie liée → rediriger vers inscription
+      if (err?.message?.includes('404') || err?.message?.includes('no_pharmacy') || err?.message?.includes('Aucune pharmacie')) {
+        flash('Aucune pharmacie liée à votre compte. Veuillez créer votre pharmacie.', 'err');
+        setTimeout(() => router.push('/pharmacie/inscription'), 2000);
+      } else {
+        flash('Impossible de charger les données : ' + (err?.message || ''), 'err');
+      }
     } finally { setLoading(false); }
   };
 

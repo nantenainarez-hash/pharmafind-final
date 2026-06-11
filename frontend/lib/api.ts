@@ -280,4 +280,28 @@ export const orders = {
   async pharmacyOrders(params?: { status?: string }): Promise<{ success: boolean; data: import('./types').Order[]; count: number }> {
     return request('/orders/pharmacy/', { params });
   },
+
+  // ── Client helpers ─────────────────────────────────────────────────────────
+
+  /** Alias pratique : liste toutes les commandes du client connecté */
+  async myOrders(params?: { status?: string }): Promise<import('./types').Order[]> {
+    const data = await request<import('./types').Order[] | { success: boolean; data: import('./types').Order[]; count: number }>('/orders/', { params });
+    return Array.isArray(data) ? data : ((data as any).data ?? []);
+  },
+
+  /** Annuler une commande (DELETE → marque comme "cancelled") */
+  async cancel(id: number): Promise<void> {
+    return request<void>(`/orders/${id}/`, { method: 'DELETE' });
+  },
+
+  /** Statistiques rapides pour le dashboard client (calculées côté client) */
+  async clientStats(): Promise<{ total: number; active: number; completed: number; totalSpent: number }> {
+    const list = await orders.myOrders();
+    return {
+      total:      list.length,
+      active:     list.filter(o => ['pending', 'confirmed', 'ready'].includes(o.status)).length,
+      completed:  list.filter(o => o.status === 'completed').length,
+      totalSpent: list.filter(o => o.status === 'completed').reduce((s, o) => s + Number(o.total_price), 0),
+    };
+  },
 };

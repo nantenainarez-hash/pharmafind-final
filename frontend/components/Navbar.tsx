@@ -104,14 +104,24 @@ export default function Navbar() {
                   </>
                 )}
                 {user.role === 'client' && (
-                  <Link href="/commandes" style={{
-                    display: 'flex', alignItems: 'center', gap: 7,
-                    padding: '7px 16px', borderRadius: 25,
-                    background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)',
-                    color: '#fff', fontSize: 13, fontWeight: 600, textDecoration: 'none',
-                  }} className="hidden-mobile">
-                    <i className="fa-solid fa-bag-shopping" style={{ fontSize: 12 }} /> Commandes
-                  </Link>
+                  <>
+                    <Link href="/client/tableau-de-bord" style={{
+                      display: 'flex', alignItems: 'center', gap: 7,
+                      padding: '7px 16px', borderRadius: 25,
+                      background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.28)',
+                      color: '#fff', fontSize: 13, fontWeight: 600, textDecoration: 'none',
+                    }} className="hidden-mobile">
+                      <i className="fa-solid fa-gauge" style={{ fontSize: 12 }} /> Tableau de bord
+                    </Link>
+                    <Link href="/commandes" style={{
+                      display: 'flex', alignItems: 'center', gap: 7,
+                      padding: '7px 16px', borderRadius: 25,
+                      background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)',
+                      color: '#fff', fontSize: 13, fontWeight: 600, textDecoration: 'none',
+                    }} className="hidden-mobile">
+                      <i className="fa-solid fa-bag-shopping" style={{ fontSize: 12 }} /> Commandes
+                    </Link>
+                  </>
                 )}
                 <Link href="/profil" style={{
                   display: 'flex', alignItems: 'center', gap: 8,
@@ -190,6 +200,16 @@ export default function Navbar() {
                   <Link href="/pharmacie/tableau-de-bord" onClick={() => setMenuOpen(false)} style={{ padding: '11px 14px', borderRadius: 10, background: 'rgba(34,179,193,0.1)', color: '#22b3c1', fontWeight: 600, fontSize: 14, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <i className="fa-solid fa-chart-line" /> Dashboard pharmacie
                   </Link>
+                )}
+                {user.role === 'client' && (
+                  <>
+                    <Link href="/client/tableau-de-bord" onClick={() => setMenuOpen(false)} style={{ padding: '11px 14px', borderRadius: 10, background: 'rgba(34,179,193,0.1)', color: '#22b3c1', fontWeight: 600, fontSize: 14, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <i className="fa-solid fa-gauge" /> Mon tableau de bord
+                    </Link>
+                    <Link href="/commandes" onClick={() => setMenuOpen(false)} style={{ padding: '11px 14px', borderRadius: 10, background: '#f8fafc', color: '#374151', fontWeight: 600, fontSize: 14, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <i className="fa-solid fa-bag-shopping" /> Mes commandes
+                    </Link>
+                  </>
                 )}
                 <button onClick={handleLogout} style={{ padding: '11px 14px', borderRadius: 10, background: 'none', border: '1px solid #e5e7eb', color: '#6b7280', fontWeight: 500, fontSize: 14, cursor: 'pointer', fontFamily: 'Poppins', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 8 }}>
                   <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion

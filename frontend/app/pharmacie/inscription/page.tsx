@@ -2,439 +2,563 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { pharmacies as pharmaciesApi } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { auth, pharmacies as pharmaciesApi } from '@/lib/api';
 
-export default function PharmacieInscriptionPage() {
-  const router = useRouter();
-  const mapRef   = useRef<HTMLDivElement>(null);
-  const markerRef = useRef<any>(null);
-  const mapObjRef = useRef<any>(null);
+const CITIES: Record<string, { lat: string; lng: string }> = {
+  'Antananarivo': { lat: '-18.9202', lng: '47.5203' },
+  'Toamasina':    { lat: '-18.1445', lng: '49.3958' },
+  'Antsirabe':    { lat: '-19.8659', lng: '47.0333' },
+  'Fianarantsoa': { lat: '-21.4545', lng: '47.0875' },
+  'Mahajanga':    { lat: '-15.7167', lng: '46.3167' },
+  'Toliara':      { lat: '-23.3500', lng: '43.6667' },
+  'Antsiranana':  { lat: '-12.2784', lng: '49.2917' },
+};
 
-  const [step, setStep]       = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState('');
-  const [success, setSuccess] = useState(false);
-  const [focused, setFocused] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
-  const [mapReady, setMapReady] = useState(false);
+const HOURS = ['07:00-19:00','07:30-18:30','08:00-20:00','07:00-21:00','08:00-18:00','24h/24'];
 
-  const [form, setForm] = useState({
-    name: '', address: '', city: 'Antananarivo', phone: '',
-    opening_hours: '', latitude: -18.9149, longitude: 47.5362,
-  });
+const STEPS = [
+  { n: 1, label: 'Pharmacie',  icon: 'fa-hospital',        desc: 'Informations établissement' },
+  { n: 2, label: 'Localisation', icon: 'fa-map-location-dot', desc: 'Adresse & coordonnées' },
+  { n: 3, label: 'Compte',     icon: 'fa-user-shield',     desc: 'Identifiants accès' },
+];
 
-  const set = (k: string, v: any) => { setForm(p => ({ ...p, [k]: v })); setError(''); };
+export default function PharmacyRegisterPage() {
+  const router  = useRouter();
+  const { refresh } = useAuth();
+  const [step, setStep]     = useState(1);
+  // background is photo-based, mousePos not needed
 
-  // ── Charger Leaflet ──────────────────────────────────────────────────────
+  // Step 1
+  const [name,   setName]   = useState('');
+  const [phone,  setPhone]  = useState('');
+  const [hours,  setHours]  = useState('08:00-20:00');
+
+  // Step 2
+  const [city,   setCity]   = useState('Antananarivo');
+  const [addr,   setAddr]   = useState('');
+  const [lat,    setLat]    = useState('-18.9202');
+  const [lng,    setLng]    = useState('47.5203');
+
+  // Step 3
+  const [firstName, setFirstName] = useState('');
+  const [lastName,  setLastName]  = useState('');
+  const [username,  setUsername]  = useState('');
+  const [email,     setEmail]     = useState('');
+  const [pwd,       setPwd]       = useState('');
+  const [pwd2,      setPwd2]      = useState('');
+  const [showPwd,   setShowPwd]   = useState(false);
+
+  const [error,    setError]   = useState('');
+  const [loading,  setLoading] = useState(false);
+  const [success,  setSuccess] = useState(false);
+  const [focused,  setFocused] = useState<string | null>(null);
+
   useEffect(() => {
-    const initMap = () => {
-      if (!mapRef.current || mapObjRef.current) return;
-      const L = (window as any).L;
-      if (!L) return;
+    const c = CITIES[city];
+    if (c) { setLat(c.lat); setLng(c.lng); }
+  }, [city]);
 
-      const map = L.map(mapRef.current, {
-        center: [form.latitude, form.longitude],
-        zoom: 14,
-        zoomControl: true,
-      });
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap',
-        maxZoom: 19,
-      }).addTo(map);
 
-      // Icône personnalisée
-      const icon = L.divIcon({
-        className: '',
-        html: `<div style="width:36px;height:36px;border-radius:50% 50% 50% 0;background:linear-gradient(135deg,#22b3c1,#0e9eb5);transform:rotate(-45deg);border:3px solid #fff;box-shadow:0 4px 14px rgba(34,179,193,0.6)"></div>`,
-        iconSize: [36, 36],
-        iconAnchor: [18, 36],
-      });
-
-      const marker = L.marker([form.latitude, form.longitude], {
-        icon, draggable: true,
-      }).addTo(map);
-
-      // Maj coordonnées quand on déplace le marker
-      marker.on('dragend', (e: any) => {
-        const { lat, lng } = e.target.getLatLng();
-        setForm(p => ({ ...p, latitude: parseFloat(lat.toFixed(6)), longitude: parseFloat(lng.toFixed(6)) }));
-        reverseGeocode(lat, lng);
-      });
-
-      // Clic sur carte = déplacer marker
-      map.on('click', (e: any) => {
-        const { lat, lng } = e.latlng;
-        marker.setLatLng([lat, lng]);
-        setForm(p => ({ ...p, latitude: parseFloat(lat.toFixed(6)), longitude: parseFloat(lng.toFixed(6)) }));
-        reverseGeocode(lat, lng);
-      });
-
-      markerRef.current = marker;
-      mapObjRef.current = map;
-      setMapReady(true);
-    };
-
-    if ((window as any).L) {
-      initMap();
-    } else {
-      // Injecter Leaflet si absent
-      if (!document.querySelector('#lf-css')) {
-        const css = document.createElement('link');
-        css.id = 'lf-css'; css.rel = 'stylesheet';
-        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(css);
-      }
-      if (!document.querySelector('#lf-js')) {
-        const js = document.createElement('script');
-        js.id = 'lf-js';
-        js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-        js.onload = initMap;
-        document.head.appendChild(js);
-      } else {
-        const t = setInterval(() => { if ((window as any).L) { clearInterval(t); initMap(); } }, 100);
-      }
-    }
-    return () => { if (mapObjRef.current) { mapObjRef.current.remove(); mapObjRef.current = null; } };
-  }, []);
-
-  // Maj marker quand coordonnées changent programmatiquement
-  useEffect(() => {
-    if (markerRef.current && mapObjRef.current) {
-      markerRef.current.setLatLng([form.latitude, form.longitude]);
-      mapObjRef.current.setView([form.latitude, form.longitude], 16, { animate: true });
-    }
-  }, [form.latitude, form.longitude]);
-
-  // Géolocalisation précise GPS
-  const getLocation = () => {
-    setLocating(true);
-    setError('');
-    if (!navigator.geolocation) {
-      setError('La géolocalisation n\'est pas supportée par votre navigateur.');
-      setLocating(false);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        const lat = parseFloat(pos.coords.latitude.toFixed(6));
-        const lng = parseFloat(pos.coords.longitude.toFixed(6));
-        setForm(p => ({ ...p, latitude: lat, longitude: lng }));
-        reverseGeocode(lat, lng);
-        setLocating(false);
-      },
-      err => {
-        let msg = 'Impossible d\'obtenir votre position.';
-        if (err.code === 1) msg = 'Accès à la géolocalisation refusé. Autorisez-la dans votre navigateur.';
-        if (err.code === 2) msg = 'Position indisponible. Vérifiez votre GPS.';
-        if (err.code === 3) msg = 'Délai dépassé. Réessayez.';
-        setError(msg);
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
+  const pwdStrength = () => {
+    let s = 0;
+    if (pwd.length >= 8) s++;
+    if (/[A-Z]/.test(pwd)) s++;
+    if (/[0-9]/.test(pwd)) s++;
+    if (/[^A-Za-z0-9]/.test(pwd)) s++;
+    return s;
   };
+  const strength = pwdStrength();
+  const strengthColor = ['','#ef4444','#f59e0b','#10b981','#22b3c1'][strength] || '';
+  const strengthLabel = ['','Faible','Moyen','Bon','Fort'][strength] || '';
 
-  // Geocodage inverse pour remplir l'adresse
-  const reverseGeocode = async (lat: number, lng: number) => {
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=fr`);
-      const data = await res.json();
-      if (data.display_name) {
-        const addr = data.address;
-        const street = [addr.road, addr.house_number].filter(Boolean).join(' ');
-        const city = addr.city || addr.town || addr.village || 'Antananarivo';
-        if (street) setForm(p => ({ ...p, address: street, city }));
-      }
-    } catch {}
-  };
-
-  // Recherche d'adresse
-  const searchAddress = async (query: string) => {
-    if (!query.trim()) return;
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + ', Antananarivo, Madagascar')}&limit=1&accept-language=fr`);
-      const data = await res.json();
-      if (data[0]) {
-        const lat = parseFloat(parseFloat(data[0].lat).toFixed(6));
-        const lng = parseFloat(parseFloat(data[0].lon).toFixed(6));
-        setForm(p => ({ ...p, latitude: lat, longitude: lng }));
-      }
-    } catch {}
-  };
-
-  const validateStep1 = () => {
-    if (!form.name.trim())          { setError('Le nom de la pharmacie est requis.'); return false; }
-    if (!form.phone.trim())         { setError('Le téléphone est requis.'); return false; }
-    if (!form.opening_hours.trim()) { setError('Les horaires sont requis.'); return false; }
-    return true;
+  const next = () => {
+    if (step === 1 && (!name.trim() || !phone.trim())) { setError('Nom et téléphone requis.'); return; }
+    if (step === 2 && !addr.trim()) { setError('Adresse requise.'); return; }
+    setError(''); setStep(s => s + 1);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (step === 1) {
-      if (validateStep1()) { setStep(2); setError(''); }
-      return;
-    }
-    // Step 2 — vérification position
-    if (form.latitude === -18.9149 && form.longitude === 47.5362) {
-      setError('Veuillez confirmer la position de votre pharmacie sur la carte.');
-      return;
-    }
+    if (!username.trim() || !pwd) { setError('Identifiant et mot de passe requis.'); return; }
+    if (pwd !== pwd2) { setError('Les mots de passe ne correspondent pas.'); return; }
+    if (pwd.length < 8) { setError('Mot de passe : 8 caractères minimum.'); return; }
     setLoading(true); setError('');
     try {
-      await pharmaciesApi.register({
-        name:          form.name,
-        address:       form.address || 'Antananarivo',
-        city:          form.city,
-        phone:         form.phone,
-        latitude:      form.latitude,
-        longitude:     form.longitude,
-        opening_hours: form.opening_hours,
-      });
-      setSuccess(true);
-      setTimeout(() => router.push('/pharmacie/tableau-de-bord'), 2500);
+      await auth.register({ username, email, first_name: firstName, last_name: lastName, password: pwd, password2: pwd2, role: 'pharmacy' });
+      await pharmaciesApi.register({ name, address: addr, city, phone, opening_hours: hours, latitude: parseFloat(lat) || -18.9202, longitude: parseFloat(lng) || 47.5203 });
+      refresh(); setSuccess(true);
+      setTimeout(() => router.push('/pharmacie/tableau-de-bord'), 2000);
     } catch (err: any) {
-      let msg = 'Erreur lors de l\'inscription.';
-      try {
-        const p = JSON.parse(err.message);
-        msg = Object.values(p).flat().join(' ') || msg;
-      } catch { msg = err.message || msg; }
-      setError(msg);
+      try { const m = JSON.parse(err.message); const k = Object.keys(m)[0]; setError(`${k} : ${Array.isArray(m[k]) ? m[k][0] : m[k]}`); }
+      catch { setError("Erreur lors de l'inscription. Vérifiez les informations."); }
     } finally { setLoading(false); }
   };
 
-  const inp = (name: string, extra?: React.CSSProperties): React.CSSProperties => ({
-    width: '100%', padding: '12px 14px 12px 42px', borderRadius: 12,
-    background: focused === name ? '#fff' : '#f8fafc',
-    border: `1.5px solid ${focused === name ? '#22b3c1' : '#e2e8f0'}`,
-    color: '#0f172a', fontSize: 14, fontFamily: 'Poppins,sans-serif',
-    outline: 'none', boxSizing: 'border-box' as const,
-    boxShadow: focused === name ? '0 0 0 3px rgba(34,179,193,0.12)' : 'none',
-    transition: 'all .2s', ...extra,
+  const inp = (k: string): React.CSSProperties => ({
+    width: '100%', padding: '13px 14px 13px 46px',
+    borderRadius: 14, outline: 'none', fontFamily: 'Poppins,sans-serif', fontSize: 14.5,
+    boxSizing: 'border-box' as const, color: '#0f172a', transition: 'all .2s',
+    background: focused === k ? '#fff' : '#f8fafc',
+    border: `1.5px solid ${focused === k ? '#22b3c1' : '#e2e8f0'}`,
+    boxShadow: focused === k ? '0 0 0 4px rgba(34,179,193,.1)' : 'none',
   });
-  const lbl: React.CSSProperties = { display:'block', fontSize:11, fontWeight:800, color:'#475569', textTransform:'uppercase' as const, letterSpacing:'.08em', marginBottom:7 };
 
-  if (success) return (
-    <div style={{ minHeight:'100vh', background:'linear-gradient(145deg,#060d18,#0c1f38)', display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
-      <div style={{ background:'#fff', borderRadius:28, padding:'48px 40px', textAlign:'center', maxWidth:420, width:'100%', boxShadow:'0 40px 100px rgba(0,0,0,.4)' }}>
-        <div style={{ width:72, height:72, borderRadius:22, background:'linear-gradient(135deg,#22b3c1,#10b981)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:32, color:'#fff', margin:'0 auto 20px' }}>
-          <i className="fa-solid fa-house-medical" />
+  const selInp = (k: string): React.CSSProperties => ({
+    ...inp(k), appearance: 'none' as const, cursor: 'pointer', paddingRight: 44,
+  });
+
+  const Label = ({ children }: { children: React.ReactNode }) => (
+    <label style={{ display: 'block', fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' as const, letterSpacing: '.1em', marginBottom: 7 }}>
+      {children}
+    </label>
+  );
+
+  const Field = ({ k, label, icon, type = 'text', placeholder = '', children }: any) => (
+    <div>
+      <Label>{label}</Label>
+      <div style={{ position: 'relative' }}>
+        <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === k ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1, transition: 'all .2s' }}>
+          <i className={`fa-solid ${icon}`} style={{ fontSize: 10, color: focused === k ? '#22b3c1' : '#94a3b8' }} />
         </div>
-        <h2 style={{ fontSize:22, fontWeight:900, color:'#0f172a', marginBottom:10 }}>Pharmacie inscrite !</h2>
-        <p style={{ color:'#64748b', fontSize:14, lineHeight:1.7, marginBottom:20 }}>
-          Votre pharmacie a été enregistrée. Vous serez redirigé vers votre tableau de bord.
-        </p>
-        <div style={{ width:'100%', height:4, background:'#f1f5f9', borderRadius:2, overflow:'hidden' }}>
-          <div style={{ height:'100%', background:'linear-gradient(90deg,#22b3c1,#10b981)', borderRadius:2, animation:'progress 2.5s linear forwards' }} />
-        </div>
+        {children || (
+          <input type={type} placeholder={placeholder}
+            onFocus={() => setFocused(k)} onBlur={() => setFocused(null)}
+            onChange={e => { setError(''); }}
+            style={inp(k)} />
+        )}
       </div>
-      <style dangerouslySetInnerHTML={{ __html: '@keyframes progress{from{width:0}to{width:100%}}' }} />
     </div>
   );
 
+  const progress = ((step - 1) / (STEPS.length - 1)) * 100;
+
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: `
-        @keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+      <style>{`
+        @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes slideIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}
         @keyframes spin{to{transform:rotate(360deg)}}
-        .pharm-reg{animation:fadeUp .6s cubic-bezier(.16,1,.3,1) both}
-        .leaflet-container{font-family:Poppins,sans-serif!important}
-      ` }} />
+        @keyframes pulse-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(2.2);opacity:0}}
+        @keyframes success-pop{0%{opacity:0;transform:scale(.7)}60%{transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+        @keyframes float-badge{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+        @keyframes shimmer{0%{background-position:-200% center}100%{background-position:200% center}}
+        .step-content{animation:slideIn .35s cubic-bezier(.16,1,.3,1) both}
+        .submit-btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 16px 40px rgba(34,179,193,.5)!important}
+        .submit-btn{transition:all .25s}
+        .back-btn{transition:all .2s}
+        .back-btn:hover{background:#f1f5f9!important;border-color:#cbd5e1!important}
+        .feature-item{transition:all .2s;cursor:default}
+        .feature-item:hover{transform:translateX(4px)}
+        select option{background:#fff;color:#0f172a}
+        input::placeholder{color:#94a3b8}
+      `}</style>
 
-      <div style={{ minHeight:'100vh', background:'linear-gradient(145deg,#060d18 0%,#0c1f38 60%,#091220 100%)', display:'flex', alignItems:'center', justifyContent:'center', padding:'40px 20px', position:'relative', overflow:'hidden' }}>
+      <div style={{ minHeight: '100vh', display: 'flex', position: 'relative', overflow: 'hidden', background: `url('/Bienvenue.jpg') center/cover no-repeat fixed` }}>
 
-        <div style={{ position:'absolute', width:500, height:500, borderRadius:'50%', background:'rgba(34,179,193,.07)', top:-150, right:-150, filter:'blur(80px)', pointerEvents:'none' }} />
+        {/* Photo overlay for readability */}
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(145deg, rgba(6,20,40,.72) 0%, rgba(12,31,56,.65) 50%, rgba(9,18,32,.72) 100%)', pointerEvents: 'none' }} />
+        <div style={{ position: 'absolute', inset: 0, backdropFilter: 'blur(1.5px)', pointerEvents: 'none' }} />
+        {/* Color accent blobs */}
+        <div style={{ position: 'absolute', width: 600, height: 600, borderRadius: '50%', background: 'rgba(245,158,11,.06)', top: -200, left: -150, filter: 'blur(80px)', pointerEvents: 'none' }} />
+        <div style={{ position: 'absolute', width: 400, height: 400, borderRadius: '50%', background: 'rgba(34,179,193,.07)', bottom: -80, right: -60, filter: 'blur(70px)', pointerEvents: 'none' }} />
 
-        <div className="pharm-reg" style={{ width:'100%', maxWidth:680 }}>
+        {/* ── LEFT PANEL ── */}
+        <div style={{ flex: '1 1 0', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '60px 60px 60px 72px', position: 'relative', zIndex: 1, minWidth: 0 }} className="left-panel">
 
           {/* Logo */}
-          <div style={{ textAlign:'center', marginBottom:24 }}>
-            <Link href="/" style={{ display:'inline-flex', alignItems:'center', gap:10, textDecoration:'none' }}>
-              <div style={{ width:38, height:38, borderRadius:12, background:'linear-gradient(135deg,#22b3c1,#1a8d99)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:16, color:'#fff' }}>
-                <i className="fa-solid fa-plus" />
+          <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 11, textDecoration: 'none', marginBottom: 60 }}>
+            <div style={{ width: 42, height: 42, borderRadius: 13, background: 'linear-gradient(135deg,#22b3c1,#1a8d99)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: '#fff', boxShadow: '0 4px 16px rgba(34,179,193,.45)' }}>
+              <i className="fa-solid fa-plus" />
+            </div>
+            <div>
+              <div style={{ fontSize: 19, fontWeight: 900, color: '#fff', letterSpacing: '-0.03em' }}>Pharma<span style={{ color: '#22b3c1' }}>Find</span></div>
+              <div style={{ fontSize: 10, color: 'rgba(255,255,255,.32)', fontWeight: 600, letterSpacing: '.1em', textTransform: 'uppercase' }}>Espace Pharmacien</div>
+            </div>
+          </Link>
+
+          <h2 style={{ fontSize: 'clamp(1.9rem,3vw,2.8rem)', fontWeight: 900, color: '#fff', letterSpacing: '-0.045em', lineHeight: 1.1, marginBottom: 16 }}>
+            Rejoignez le réseau<br /><span style={{ color: '#22b3c1' }}>PharmaFind</span>
+          </h2>
+          <p style={{ color: 'rgba(255,255,255,.4)', fontSize: 15, lineHeight: 1.82, maxWidth: 380, marginBottom: 48 }}>
+            Inscrivez votre pharmacie et touchez des milliers de patients à Madagascar — gratuitement.
+          </p>
+
+          {/* Features */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, marginBottom: 52 }}>
+            {[
+              { icon: 'fa-chart-line',       title: 'Tableau de bord puissant', desc: 'Gérez votre stock en temps réel', c: '#22b3c1' },
+              { icon: 'fa-bag-shopping',     title: 'Commandes en ligne',       desc: 'Recevez et traitez les commandes clients', c: '#10b981' },
+              { icon: 'fa-map-location-dot', title: 'Visibilité maximale',      desc: 'Apparaissez sur la carte Antananarivo', c: '#f59e0b' },
+              { icon: 'fa-file-prescription','title': 'Gestion ordonnances',     desc: 'Consultez les ordonnances uploadées', c: '#a78bfa' },
+            ].map((f, i) => (
+              <div key={i} className="feature-item" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div style={{ width: 44, height: 44, borderRadius: 14, background: f.c + '18', border: `1px solid ${f.c}28`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: f.c, flexShrink: 0 }}>
+                  <i className={`fa-solid ${f.icon}`} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'rgba(255,255,255,.82)' }}>{f.title}</div>
+                  <div style={{ fontSize: 12, color: 'rgba(255,255,255,.36)', marginTop: 2 }}>{f.desc}</div>
+                </div>
               </div>
-              <span style={{ fontSize:18, fontWeight:900, color:'#fff' }}>Pharma<span style={{ color:'#22b3c1' }}>Find</span></span>
-            </Link>
+            ))}
           </div>
 
-          <div style={{ background:'rgba(255,255,255,.97)', borderRadius:28, padding:'40px 36px', boxShadow:'0 40px 100px rgba(0,0,0,.4)' }}>
-
-            {/* Header */}
-            <div style={{ textAlign:'center', marginBottom:28 }}>
-              <div style={{ width:56, height:56, borderRadius:18, background:'linear-gradient(135deg,#22b3c1,#0e9eb5)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:24, color:'#fff', margin:'0 auto 14px', boxShadow:'0 8px 22px rgba(34,179,193,.4)' }}>
-                <i className="fa-solid fa-house-medical" />
-              </div>
-              <h1 style={{ fontSize:22, fontWeight:900, color:'#0f172a', marginBottom:6 }}>Inscrire ma pharmacie</h1>
-              <p style={{ color:'#64748b', fontSize:14 }}>Rejoignez le réseau PharmaFind</p>
+          {/* Trust badge */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 18, padding: '12px 18px', animation: 'float-badge 4s ease-in-out infinite' }}>
+            <div style={{ width: 36, height: 36, borderRadius: 11, background: 'rgba(34,179,193,.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, color: '#22b3c1' }}>
+              <i className="fa-solid fa-shield-halved" />
             </div>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fff' }}>Réseau certifié</div>
+              <div style={{ fontSize: 11, color: 'rgba(255,255,255,.38)', marginTop: 1 }}>Madagascar · Pharmacies partenaires</div>
+            </div>
+          </div>
+        </div>
 
-            {/* Progress */}
-            <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:28 }}>
-              {[
-                { n:1, label:'Informations' },
-                { n:2, label:'Localisation' },
-              ].map((s, i) => (
-                <div key={s.n} style={{ display:'flex', alignItems:'center', gap:8, flex:1 }}>
-                  <div style={{ width:30, height:30, borderRadius:'50%', background:step>=s.n?'#22b3c1':'#e2e8f0', color:step>=s.n?'#fff':'#94a3b8', display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:700, flexShrink:0, transition:'all .2s' }}>
-                    {step>s.n ? <i className="fa-solid fa-check" style={{ fontSize:11 }} /> : s.n}
-                  </div>
-                  <span style={{ fontSize:12, fontWeight:600, color:step>=s.n?'#22b3c1':'#94a3b8' }}>{s.label}</span>
-                  {i===0 && <div style={{ flex:1, height:2, background:step>1?'#22b3c1':'#e2e8f0', borderRadius:1, transition:'all .3s' }} />}
+        {/* ── RIGHT PANEL ── */}
+        <div style={{ flex: '0 0 520px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 40px 40px 20px', position: 'relative', zIndex: 1 }}>
+          <div style={{ width: '100%', maxWidth: 480 }}>
+
+            {success ? (
+              <div style={{ background: 'rgba(255,255,255,.97)', backdropFilter: 'blur(24px)', borderRadius: 28, padding: '56px 40px', textAlign: 'center', boxShadow: '0 40px 100px rgba(0,0,0,.4)' }}>
+                <div style={{ width: 84, height: 84, borderRadius: 26, background: 'linear-gradient(135deg,#22b3c1,#1a9eb0)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', fontSize: 36, color: '#fff', boxShadow: '0 12px 36px rgba(34,179,193,.55)', animation: 'success-pop .6s cubic-bezier(.16,1,.3,1) both' }}>
+                  <i className="fa-solid fa-house-medical" />
                 </div>
-              ))}
-            </div>
+                <h2 style={{ fontSize: 24, fontWeight: 900, color: '#0f172a', marginBottom: 10, letterSpacing: '-0.04em' }}>Pharmacie inscrite !</h2>
+                <p style={{ color: '#64748b', fontSize: 15, lineHeight: 1.7, marginBottom: 24 }}>
+                  <strong style={{ color: '#22b3c1' }}>{name}</strong> est maintenant sur PharmaFind.<br />
+                  Redirection vers votre tableau de bord...
+                </p>
+                <div style={{ width: '100%', height: 4, borderRadius: 2, background: '#f1f5f9', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: '100%', background: 'linear-gradient(90deg,#22b3c1,#10b981)', borderRadius: 2, animation: 'shimmer 1.8s ease infinite', backgroundSize: '200% 100%' }} />
+                </div>
+              </div>
+            ) : (
+              <div style={{ background: 'rgba(255,255,255,.97)', backdropFilter: 'blur(24px)', borderRadius: 28, overflow: 'hidden', boxShadow: '0 40px 100px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.08)' }}>
 
-            {/* Erreur */}
-            {error && (
-              <div style={{ background:'#fef2f2', border:'1.5px solid #fecaca', borderRadius:12, padding:'12px 14px', marginBottom:18, display:'flex', gap:9, alignItems:'flex-start' }}>
-                <i className="fa-solid fa-circle-xmark" style={{ color:'#ef4444', fontSize:14, marginTop:1, flexShrink:0 }} />
-                <span style={{ fontSize:13, color:'#dc2626', lineHeight:1.5 }}>{error}</span>
+                {/* ── Stepper header ── */}
+                <div style={{ background: 'linear-gradient(135deg,#060d18,#0c1f38)', padding: '26px 32px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
+                    <div>
+                      <div style={{ fontSize: 14.5, fontWeight: 800, color: '#fff' }}>Inscription pharmacie</div>
+                      <div style={{ fontSize: 11, color: 'rgba(255,255,255,.36)', marginTop: 3 }}>Étape {step} sur {STEPS.length} — {STEPS[step-1].desc}</div>
+                    </div>
+                    <div style={{ background: 'rgba(34,179,193,.14)', border: '1px solid rgba(34,179,193,.28)', borderRadius: 50, padding: '5px 14px', fontSize: 11, fontWeight: 800, color: '#22b3c1' }}>
+                      {step}/{STEPS.length}
+                    </div>
+                  </div>
+
+                  {/* Progress */}
+                  <div style={{ position: 'relative', marginBottom: 18 }}>
+                    <div style={{ height: 3, background: 'rgba(255,255,255,.1)', borderRadius: 2 }}>
+                      <div style={{ height: '100%', width: `${progress}%`, background: 'linear-gradient(90deg,#22b3c1,#10b981)', borderRadius: 2, transition: 'width .5s cubic-bezier(.16,1,.3,1)' }} />
+                    </div>
+                  </div>
+
+                  {/* Step dots */}
+                  <div style={{ display: 'flex', gap: 0 }}>
+                    {STEPS.map((s, i) => {
+                      const done   = step > s.n;
+                      const active = step === s.n;
+                      return (
+                        <div key={s.n} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : 'none' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                            <div style={{ width: 34, height: 34, borderRadius: '50%', background: done ? '#22b3c1' : active ? 'rgba(34,179,193,.22)' : 'rgba(255,255,255,.08)', border: active ? '2px solid #22b3c1' : done ? 'none' : '1.5px solid rgba(255,255,255,.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: done ? '#fff' : active ? '#22b3c1' : 'rgba(255,255,255,.4)', flexShrink: 0, transition: 'all .3s', position: 'relative' }}>
+                              {done ? <i className="fa-solid fa-check" /> : <i className={`fa-solid ${s.icon}`} />}
+                              {active && <div style={{ position: 'absolute', inset: -3, borderRadius: '50%', border: '2px solid rgba(34,179,193,.35)', animation: 'pulse-ring 2s ease-out infinite' }} />}
+                            </div>
+                            <span style={{ fontSize: 10, fontWeight: active ? 700 : 500, color: active ? '#22b3c1' : done ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.28)', whiteSpace: 'nowrap' }}>{s.label}</span>
+                          </div>
+                          {i < STEPS.length - 1 && (
+                            <div style={{ flex: 1, height: 1.5, background: done ? '#22b3c1' : 'rgba(255,255,255,.1)', margin: '0 8px', marginBottom: 22, transition: 'background .4s' }} />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* ── Form body ── */}
+                <div style={{ padding: '28px 32px 32px' }}>
+
+                  {error && (
+                    <div style={{ background: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: 13, padding: '12px 16px', marginBottom: 22, display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <i className="fa-solid fa-circle-xmark" style={{ color: '#ef4444', fontSize: 14, flexShrink: 0 }} />
+                      <span style={{ fontSize: 13.5, color: '#dc2626' }}>{error}</span>
+                    </div>
+                  )}
+
+                  {/* ── STEP 1 : Pharmacie ── */}
+                  {step === 1 && (
+                    <div className="step-content" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                      <p style={{ fontSize: 13.5, color: '#64748b', marginBottom: 4 }}>Renseignez les informations de votre établissement.</p>
+
+                      <div>
+                        <Label>Nom de la pharmacie *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'name' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-hospital" style={{ fontSize: 10, color: focused === 'name' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type="text" value={name} placeholder="Pharmacie Centrale Analakely"
+                            onChange={e => { setName(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('name')} onBlur={() => setFocused(null)}
+                            style={inp('name')} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label>Téléphone *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'phone' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-phone" style={{ fontSize: 10, color: focused === 'phone' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type="tel" value={phone} placeholder="+261 20 22 XXX XX"
+                            onChange={e => { setPhone(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('phone')} onBlur={() => setFocused(null)}
+                            style={inp('phone')} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label>Horaires d&apos;ouverture</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'hours' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 }}>
+                            <i className="fa-solid fa-clock" style={{ fontSize: 10, color: focused === 'hours' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <select value={hours} onChange={e => setHours(e.target.value)}
+                            onFocus={() => setFocused('hours')} onBlur={() => setFocused(null)}
+                            style={selInp('hours')}>
+                            {HOURS.map(h => <option key={h}>{h}</option>)}
+                          </select>
+                          <i className="fa-solid fa-chevron-down" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: 11, pointerEvents: 'none' }} />
+                        </div>
+                      </div>
+
+                      {/* Quick hours presets */}
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', marginBottom: 9, textTransform: 'uppercase' as const, letterSpacing: '.08em' }}>Ou choisir un horaire rapide</div>
+                        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' as const }}>
+                          {[
+                            { label: 'Journée', value: '08:00-18:00', icon: 'fa-sun' },
+                            { label: 'Étendu', value: '07:00-21:00', icon: 'fa-clock' },
+                            { label: '24h/24', value: '24h/24', icon: 'fa-moon' },
+                          ].map(p => (
+                            <button key={p.value} type="button" onClick={() => setHours(p.value)}
+                              style={{ fontSize: 12, fontWeight: 700, padding: '7px 14px', borderRadius: 50, border: `1.5px solid ${hours === p.value ? '#22b3c1' : '#e2e8f0'}`, background: hours === p.value ? 'rgba(34,179,193,.1)' : '#fff', color: hours === p.value ? '#22b3c1' : '#64748b', cursor: 'pointer', fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', gap: 6, transition: 'all .2s' }}>
+                              <i className={`fa-solid ${p.icon}`} style={{ fontSize: 10 }} /> {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── STEP 2 : Localisation ── */}
+                  {step === 2 && (
+                    <div className="step-content" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                      <p style={{ fontSize: 13.5, color: '#64748b', marginBottom: 4 }}>Précisez la localisation de votre pharmacie.</p>
+
+                      <div>
+                        <Label>Ville</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'city' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 }}>
+                            <i className="fa-solid fa-city" style={{ fontSize: 10, color: focused === 'city' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <select value={city} onChange={e => setCity(e.target.value)}
+                            onFocus={() => setFocused('city')} onBlur={() => setFocused(null)}
+                            style={selInp('city')}>
+                            {Object.keys(CITIES).map(c => <option key={c}>{c}</option>)}
+                          </select>
+                          <i className="fa-solid fa-chevron-down" style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: 11, pointerEvents: 'none' }} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label>Adresse complète *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'addr' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-map-marker-alt" style={{ fontSize: 10, color: focused === 'addr' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type="text" value={addr} placeholder="Rue, quartier, numéro..."
+                            onChange={e => { setAddr(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('addr')} onBlur={() => setFocused(null)}
+                            style={inp('addr')} />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                        {[
+                          { k: 'lat', label: 'Latitude GPS', val: lat, set: setLat, ph: '-18.9202' },
+                          { k: 'lng', label: 'Longitude GPS', val: lng, set: setLng, ph: '47.5203' },
+                        ].map(f => (
+                          <div key={f.k}>
+                            <Label>{f.label}</Label>
+                            <div style={{ position: 'relative' }}>
+                              <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === f.k ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <i className="fa-solid fa-map-pin" style={{ fontSize: 10, color: focused === f.k ? '#22b3c1' : '#94a3b8' }} />
+                              </div>
+                              <input type="text" value={f.val} placeholder={f.ph}
+                                onChange={e => { f.set(e.target.value); setError(''); }}
+                                onFocus={() => setFocused(f.k)} onBlur={() => setFocused(null)}
+                                style={inp(f.k)} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Map preview */}
+                      <div style={{ borderRadius: 18, overflow: 'hidden', border: '1.5px solid #e2e8f0', position: 'relative' }}>
+                        <iframe
+                          src={`https://www.openstreetmap.org/export/embed.html?bbox=${parseFloat(lng || '47.5203') - 0.04}%2C${parseFloat(lat || '-18.9202') - 0.03}%2C${parseFloat(lng || '47.5203') + 0.04}%2C${parseFloat(lat || '-18.9202') + 0.03}&layer=mapnik`}
+                          style={{ width: '100%', height: 140, border: 'none', display: 'block', filter: 'saturate(.8)' }}
+                          title="Aperçu carte" loading="lazy"
+                        />
+                        <div style={{ position: 'absolute', bottom: 8, right: 8, background: 'rgba(34,179,193,.9)', borderRadius: 9, padding: '5px 10px', fontSize: 10.5, fontWeight: 700, color: '#fff' }}>
+                          <i className="fa-solid fa-location-dot" style={{ marginRight: 5 }} />Aperçu
+                        </div>
+                      </div>
+
+                      <div style={{ background: '#f0f9ff', border: '1.5px solid rgba(34,179,193,.2)', borderRadius: 13, padding: '11px 14px', display: 'flex', gap: 10 }}>
+                        <i className="fa-solid fa-info-circle" style={{ color: '#22b3c1', fontSize: 14, flexShrink: 0, marginTop: 1 }} />
+                        <p style={{ fontSize: 12.5, color: '#0e7490', margin: 0, lineHeight: 1.6 }}>
+                          Sur <strong>Google Maps</strong> : clic droit → &quot;C&apos;est ici&quot; pour copier vos coordonnées GPS.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── STEP 3 : Compte ── */}
+                  {step === 3 && (
+                    <form className="step-content" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                      <p style={{ fontSize: 13.5, color: '#64748b', marginBottom: 4 }}>Ces informations vous permettront de vous connecter.</p>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                        {[
+                          { k: 'fn', label: 'Prénom', val: firstName, set: setFirstName, ph: 'Jean' },
+                          { k: 'ln', label: 'Nom',    val: lastName,  set: setLastName,  ph: 'Rakoto' },
+                        ].map(f => (
+                          <div key={f.k}>
+                            <Label>{f.label}</Label>
+                            <div style={{ position: 'relative' }}>
+                              <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === f.k ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <i className="fa-solid fa-user" style={{ fontSize: 9, color: focused === f.k ? '#22b3c1' : '#94a3b8' }} />
+                              </div>
+                              <input type="text" value={f.val} placeholder={f.ph}
+                                onChange={e => { f.set(e.target.value); setError(''); }}
+                                onFocus={() => setFocused(f.k)} onBlur={() => setFocused(null)}
+                                style={inp(f.k)} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <Label>Identifiant *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'username' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-at" style={{ fontSize: 10, color: focused === 'username' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type="text" value={username} placeholder="pharmacie_centrale"
+                            onChange={e => { setUsername(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('username')} onBlur={() => setFocused(null)}
+                            style={inp('username')} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label>Email</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'email' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-envelope" style={{ fontSize: 10, color: focused === 'email' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type="email" value={email} placeholder="admin@mapharmacie.mg"
+                            onChange={e => { setEmail(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('email')} onBlur={() => setFocused(null)}
+                            style={inp('email')} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label>Mot de passe *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'pwd' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-key" style={{ fontSize: 10, color: focused === 'pwd' ? '#22b3c1' : '#94a3b8' }} />
+                          </div>
+                          <input type={showPwd ? 'text' : 'password'} value={pwd} placeholder="Min. 8 caractères"
+                            onChange={e => { setPwd(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('pwd')} onBlur={() => setFocused(null)}
+                            style={{ ...inp('pwd'), paddingRight: 46 }} />
+                          <button type="button" onClick={() => setShowPwd(!showPwd)}
+                            style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 15 }}>
+                            <i className={`fa-regular ${showPwd ? 'fa-eye-slash' : 'fa-eye'}`} />
+                          </button>
+                        </div>
+                        {pwd && (
+                          <div style={{ marginTop: 8 }}>
+                            <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
+                              {[1,2,3,4].map(i => (
+                                <div key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= strength ? strengthColor : '#e2e8f0', transition: 'all .3s' }} />
+                              ))}
+                            </div>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: strengthColor }}>{strengthLabel}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label>Confirmer *</Label>
+                        <div style={{ position: 'relative' }}>
+                          <div style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 7, background: focused === 'pwd2' ? 'rgba(34,179,193,.12)' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <i className="fa-solid fa-shield-halved" style={{ fontSize: 10, color: pwd2 ? (pwd2 === pwd ? '#10b981' : '#ef4444') : (focused === 'pwd2' ? '#22b3c1' : '#94a3b8') }} />
+                          </div>
+                          <input type={showPwd ? 'text' : 'password'} value={pwd2} placeholder="••••••••"
+                            onChange={e => { setPwd2(e.target.value); setError(''); }}
+                            onFocus={() => setFocused('pwd2')} onBlur={() => setFocused(null)}
+                            style={{ ...inp('pwd2'), borderColor: pwd2 ? (pwd2 === pwd ? '#10b981' : '#ef4444') : (focused === 'pwd2' ? '#22b3c1' : '#e2e8f0') }} />
+                        </div>
+                        {pwd2 && pwd2 !== pwd && <p style={{ fontSize: 11.5, color: '#ef4444', marginTop: 5 }}>Les mots de passe ne correspondent pas</p>}
+                        {pwd2 && pwd2 === pwd && <p style={{ fontSize: 11.5, color: '#10b981', marginTop: 5 }}>✓ Mots de passe identiques</p>}
+                      </div>
+                    </form>
+                  )}
+
+                  {/* ── Navigation ── */}
+                  <div style={{ display: 'flex', gap: 10, marginTop: 24 }}>
+                    {step > 1 && (
+                      <button type="button" className="back-btn" onClick={() => { setStep(s => s - 1); setError(''); }}
+                        style={{ flex: 1, padding: '13px', borderRadius: 14, background: '#f8fafc', border: '1.5px solid #e2e8f0', color: '#475569', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'Poppins,sans-serif', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                        <i className="fa-solid fa-arrow-left" style={{ fontSize: 11 }} /> Retour
+                      </button>
+                    )}
+                    {step < 3 ? (
+                      <button type="button" className="submit-btn" onClick={next}
+                        style={{ flex: step === 1 ? 'none' : 1, width: step === 1 ? '100%' : undefined, padding: '13px 24px', borderRadius: 14, background: 'linear-gradient(135deg,#22b3c1,#1a9eb0)', color: '#fff', border: 'none', cursor: 'pointer', fontFamily: 'Poppins,sans-serif', fontWeight: 800, fontSize: 14.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, boxShadow: '0 8px 24px rgba(34,179,193,.42)', letterSpacing: '-0.01em' }}>
+                        Continuer <i className="fa-solid fa-arrow-right" style={{ fontSize: 11 }} />
+                      </button>
+                    ) : (
+                      <button type="submit" className="submit-btn" onClick={handleSubmit} disabled={loading}
+                        style={{ flex: 2, padding: '14px', borderRadius: 14, background: loading ? '#94a3b8' : 'linear-gradient(135deg,#22b3c1,#1a9eb0)', color: '#fff', border: 'none', cursor: loading ? 'not-allowed' : 'pointer', fontFamily: 'Poppins,sans-serif', fontWeight: 800, fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, boxShadow: loading ? 'none' : '0 8px 24px rgba(34,179,193,.42)', letterSpacing: '-0.01em' }}>
+                        {loading ? <><i className="fa-solid fa-spinner" style={{ animation: 'spin 1s linear infinite' }} /> Inscription...</> : <><i className="fa-solid fa-house-medical" /> Inscrire ma pharmacie</>}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Footer link */}
+                  <div style={{ textAlign: 'center', marginTop: 20, paddingTop: 18, borderTop: '1px solid #f1f5f9' }}>
+                    <p style={{ color: '#64748b', fontSize: 13.5 }}>
+                      Déjà inscrit ?{' '}
+                      <Link href="/connexion" style={{ color: '#22b3c1', fontWeight: 800, textDecoration: 'none' }}>Se connecter</Link>
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
-
-            <form onSubmit={handleSubmit}>
-              {/* ── ÉTAPE 1 : Informations ── */}
-              {step === 1 && (
-                <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
-                  <div>
-                    <label style={lbl}>Nom de la pharmacie *</label>
-                    <div style={{ position:'relative' }}>
-                      <i className="fa-solid fa-house-medical" style={{ position:'absolute', left:13, top:'50%', transform:'translateY(-50%)', color:focused==='name'?'#22b3c1':'#cbd5e1', fontSize:13 }} />
-                      <input type="text" value={form.name} onChange={e=>set('name',e.target.value)}
-                        onFocus={()=>setFocused('name')} onBlur={()=>setFocused(null)}
-                        placeholder="Pharmacie Centrale" style={inp('name')} />
-                    </div>
-                  </div>
-
-                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
-                    <div>
-                      <label style={lbl}>Téléphone *</label>
-                      <div style={{ position:'relative' }}>
-                        <i className="fa-solid fa-phone" style={{ position:'absolute', left:13, top:'50%', transform:'translateY(-50%)', color:focused==='phone'?'#22b3c1':'#cbd5e1', fontSize:13 }} />
-                        <input type="tel" value={form.phone} onChange={e=>set('phone',e.target.value)}
-                          onFocus={()=>setFocused('phone')} onBlur={()=>setFocused(null)}
-                          placeholder="+261 34 00 000 00" style={inp('phone')} />
-                      </div>
-                    </div>
-                    <div>
-                      <label style={lbl}>Ville</label>
-                      <div style={{ position:'relative' }}>
-                        <i className="fa-solid fa-city" style={{ position:'absolute', left:13, top:'50%', transform:'translateY(-50%)', color:focused==='city'?'#22b3c1':'#cbd5e1', fontSize:13 }} />
-                        <input type="text" value={form.city} onChange={e=>set('city',e.target.value)}
-                          onFocus={()=>setFocused('city')} onBlur={()=>setFocused(null)}
-                          placeholder="Antananarivo" style={inp('city')} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={lbl}>Horaires d&apos;ouverture *</label>
-                    <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:8, marginBottom:10 }}>
-                      {['08:00-20:00','07:00-22:00','24h/24','08:00-18:00','07:00-19:00'].map(h => (
-                        <button key={h} type="button"
-                          onClick={() => set('opening_hours', h)}
-                          style={{ padding:'8px 4px', borderRadius:10, fontSize:12, fontWeight:600, fontFamily:'Poppins,sans-serif', cursor:'pointer', border:`1.5px solid ${form.opening_hours===h?'#22b3c1':'#e2e8f0'}`, background:form.opening_hours===h?'rgba(34,179,193,0.1)':'#f8fafc', color:form.opening_hours===h?'#22b3c1':'#475569', transition:'all .15s' }}>
-                          {h}
-                        </button>
-                      ))}
-                    </div>
-                    <div style={{ position:'relative' }}>
-                      <i className="fa-solid fa-clock" style={{ position:'absolute', left:13, top:'50%', transform:'translateY(-50%)', color:focused==='opening_hours'?'#22b3c1':'#cbd5e1', fontSize:13 }} />
-                      <input type="text" value={form.opening_hours} onChange={e=>set('opening_hours',e.target.value)}
-                        onFocus={()=>setFocused('opening_hours')} onBlur={()=>setFocused(null)}
-                        placeholder="Ex: 08:00-20:00 ou 24h/24" style={inp('opening_hours')} />
-                    </div>
-                  </div>
-
-                  <button type="submit"
-                    style={{ padding:'14px', borderRadius:14, background:'linear-gradient(135deg,#22b3c1,#1a9eb0)', color:'#fff', border:'none', cursor:'pointer', fontFamily:'Poppins,sans-serif', fontWeight:800, fontSize:15, display:'flex', alignItems:'center', justifyContent:'center', gap:8, marginTop:4, boxShadow:'0 8px 20px rgba(34,179,193,.4)' }}>
-                    Continuer — Localisation <i className="fa-solid fa-arrow-right" />
-                  </button>
-                </div>
-              )}
-
-              {/* ── ÉTAPE 2 : Localisation ── */}
-              {step === 2 && (
-                <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
-                  <div style={{ background:'#f0f9ff', borderRadius:12, padding:'12px 14px', display:'flex', alignItems:'center', gap:10 }}>
-                    <i className="fa-solid fa-circle-info" style={{ color:'#22b3c1', fontSize:14, flexShrink:0 }} />
-                    <span style={{ fontSize:13, color:'#0369a1', lineHeight:1.5 }}>
-                      Cliquez sur la carte pour placer votre pharmacie ou utilisez le GPS pour une position précise.
-                    </span>
-                  </div>
-
-                  {/* Bouton GPS */}
-                  <button type="button" onClick={getLocation} disabled={locating}
-                    style={{ padding:'12px 16px', borderRadius:12, background:locating?'#f1f5f9':'linear-gradient(135deg,#22b3c1,#0e9eb5)', color:locating?'#94a3b8':'#fff', border:`1.5px solid ${locating?'#e2e8f0':'transparent'}`, cursor:locating?'not-allowed':'pointer', fontFamily:'Poppins,sans-serif', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', justifyContent:'center', gap:9, boxShadow:locating?'none':'0 4px 14px rgba(34,179,193,.35)', transition:'all .2s' }}>
-                    {locating
-                      ? <><i className="fa-solid fa-spinner" style={{ animation:'spin 1s linear infinite' }} /> Localisation en cours...</>
-                      : <><i className="fa-solid fa-location-crosshairs" /> Utiliser ma position GPS précise</>}
-                  </button>
-
-                  {/* Recherche d'adresse */}
-                  <div>
-                    <label style={lbl}>Adresse de la pharmacie</label>
-                    <div style={{ display:'flex', gap:8 }}>
-                      <div style={{ position:'relative', flex:1 }}>
-                        <i className="fa-solid fa-map-marker-alt" style={{ position:'absolute', left:13, top:'50%', transform:'translateY(-50%)', color:focused==='address'?'#22b3c1':'#cbd5e1', fontSize:13 }} />
-                        <input type="text" value={form.address} onChange={e=>set('address',e.target.value)}
-                          onFocus={()=>setFocused('address')} onBlur={()=>setFocused(null)}
-                          placeholder="Rue Ravoninahitriniarivo, Analakely" style={inp('address')} />
-                      </div>
-                      <button type="button" onClick={() => searchAddress(form.address)}
-                        style={{ padding:'12px 16px', borderRadius:12, background:'#f0f9ff', color:'#22b3c1', border:'1.5px solid rgba(34,179,193,0.3)', cursor:'pointer', fontWeight:700, fontSize:13, fontFamily:'Poppins,sans-serif', whiteSpace:'nowrap' }}>
-                        <i className="fa-solid fa-search" /> Chercher
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Carte Leaflet */}
-                  <div>
-                    <label style={{ ...lbl, marginBottom:10 }}>
-                      Position sur la carte
-                      <span style={{ marginLeft:8, fontSize:10, fontWeight:600, color:'#94a3b8', textTransform:'lowercase' }}>
-                        (faites glisser le marqueur)
-                      </span>
-                    </label>
-                    <div ref={mapRef} style={{ width:'100%', height:320, borderRadius:16, overflow:'hidden', border:'1.5px solid #e2e8f0', boxShadow:'0 4px 14px rgba(0,0,0,0.08)' }} />
-                  </div>
-
-                  {/* Coordonnées affichées */}
-                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
-                    <div style={{ background:'#f8fafc', borderRadius:11, padding:'10px 14px', border:'1px solid #e2e8f0' }}>
-                      <div style={{ fontSize:10, fontWeight:700, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.08em', marginBottom:3 }}>Latitude</div>
-                      <div style={{ fontSize:14, fontWeight:700, color:'#0f172a', fontFamily:'monospace' }}>{form.latitude.toFixed(6)}</div>
-                    </div>
-                    <div style={{ background:'#f8fafc', borderRadius:11, padding:'10px 14px', border:'1px solid #e2e8f0' }}>
-                      <div style={{ fontSize:10, fontWeight:700, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'.08em', marginBottom:3 }}>Longitude</div>
-                      <div style={{ fontSize:14, fontWeight:700, color:'#0f172a', fontFamily:'monospace' }}>{form.longitude.toFixed(6)}</div>
-                    </div>
-                  </div>
-
-                  <div style={{ display:'flex', gap:10, marginTop:4 }}>
-                    <button type="button" onClick={() => { setStep(1); setError(''); }}
-                      style={{ padding:'13px 18px', borderRadius:13, background:'#f1f5f9', color:'#475569', border:'none', cursor:'pointer', fontFamily:'Poppins,sans-serif', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:7 }}>
-                      <i className="fa-solid fa-arrow-left" /> Retour
-                    </button>
-                    <button type="submit" disabled={loading}
-                      style={{ flex:1, padding:'13px', borderRadius:13, background:loading?'#94a3b8':'linear-gradient(135deg,#22b3c1,#1a9eb0)', color:'#fff', border:'none', cursor:loading?'not-allowed':'pointer', fontFamily:'Poppins,sans-serif', fontWeight:800, fontSize:15, display:'flex', alignItems:'center', justifyContent:'center', gap:8, boxShadow:'0 8px 20px rgba(34,179,193,.4)', transition:'all .2s' }}>
-                      {loading
-                        ? <><i className="fa-solid fa-spinner" style={{ animation:'spin 1s linear infinite' }} /> Inscription...</>
-                        : <><i className="fa-solid fa-check" /> Inscrire ma pharmacie</>}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </form>
-
-            <p style={{ textAlign:'center', color:'#64748b', fontSize:13, marginTop:20, paddingTop:16, borderTop:'1px solid #f1f5f9' }}>
-              Déjà inscrit ?{' '}
-              <Link href="/connexion" style={{ color:'#22b3c1', fontWeight:700, textDecoration:'none' }}>Se connecter</Link>
-            </p>
           </div>
         </div>
       </div>
+      <style>{`@media(max-width:1000px){.left-panel{display:none!important}}`}</style>
     </>
   );
 }
